@@ -187,7 +187,7 @@ async function attemptOnce(
 ): Promise<Attempt> {
   let res: Response;
   try {
-    res = await fetch(url, {
+    const fetchPromise = fetch(url, {
       method: init.method,
       body: init.body,
       headers: {
@@ -200,6 +200,17 @@ async function attemptOnce(
       cache: "no-store",
       signal,
     });
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(new Error("aborted"));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      res = await Promise.race([fetchPromise, aborted]);
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
   } catch {
     return { kind: "transient" }; // network error, redirect refused, or the 15 s timeout
   }

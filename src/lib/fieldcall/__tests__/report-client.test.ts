@@ -51,3 +51,13 @@ describe("report client", () => {
     expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify(body) });
   });
 });
+
+it("bounds a PUT even if fetch ignores its abort signal", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+  const pending = putFieldcallReport(id, body, { timeoutMs: 1000 });
+  const assertion = expect(pending).rejects.toMatchObject({ code: "unavailable" });
+  await vi.advanceTimersByTimeAsync(1000);
+  await assertion;
+  vi.useRealTimers();
+});
