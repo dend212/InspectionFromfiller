@@ -1,7 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type postgres from "postgres";
-import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asAuthenticated, describePg, PG_URL, pgClient } from "@/test/pg";
 
@@ -31,6 +31,13 @@ async function applyBoth(sql: postgres.Sql) {
   await sql.begin((tx) => tx.unsafe(sectionB));
   await sql.begin((tx) => tx.unsafe(sectionC));
 }
+
+/** A minimal environment for the apply script: nothing from the real one, so no real URL can leak in */
+const scriptEnv = (extra: Record<string, string>): NodeJS.ProcessEnv => ({
+  NODE_ENV: "test",
+  PATH: process.env.PATH ?? "",
+  ...extra,
+});
 
 const TABLES = "public.inspections, public.inspection_media";
 /** The two triggers are defence in depth; to test them on their own the browser roles get write grants back. */
@@ -434,7 +441,7 @@ describePg("migration 0017 (real Postgres)", () => {
       const run = () =>
         spawnSync("node", ["scripts/apply-fieldcall-import-migration.mjs"], {
           cwd: process.cwd(),
-          env: { PATH: process.env.PATH ?? "", DATABASE_URL: PG_URL },
+          env: scriptEnv({ DATABASE_URL: PG_URL }),
           encoding: "utf8",
         });
       for (let i = 0; i < 2; i++) {
@@ -455,7 +462,7 @@ describePg("migration 0017 (real Postgres)", () => {
           ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],
           {
             cwd: process.cwd(),
-            env: { PATH: process.env.PATH ?? "", DATABASE_URL: PG_URL },
+            env: scriptEnv({ DATABASE_URL: PG_URL }),
             encoding: "utf8",
           },
         );
@@ -466,11 +473,10 @@ describePg("migration 0017 (real Postgres)", () => {
     }, 60_000);
 
     it("the apply script prefers DATABASE_URL over DIRECT_URL unless --direct is passed", () => {
-      const env = {
-        PATH: process.env.PATH ?? "",
+      const env = scriptEnv({
         DATABASE_URL: PG_URL,
         DIRECT_URL: "postgresql://x:y@db.example.supabase.co:5432/postgres",
-      };
+      });
       const pooled = spawnSync(
         "node",
         ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],

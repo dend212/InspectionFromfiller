@@ -4,9 +4,9 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { getDefaultFormValues } from "@/lib/validators/inspection";
 import type { InspectionFormData } from "@/types/inspection";
+import { clipCodePoints, sanitiseDeep, sanitiseImportedText } from "../sanitise";
 import { parseFieldcallPayload } from "../schema";
 import { fullPayload } from "./fixtures";
-import { clipCodePoints, sanitiseDeep, sanitiseImportedText } from "../sanitise";
 
 vi.mock("@/lib/pdf/load-public-file", () => ({
   loadPublicFile: vi.fn(async (relativePath: string) => {
@@ -21,6 +21,7 @@ vi.mock("@/lib/pdf/photo-pages", () => ({
     return new Uint8Array(await doc.save());
   }),
 }));
+
 import { generateReport } from "@/lib/pdf/generate-report";
 
 describe("sanitiseImportedText", () => {

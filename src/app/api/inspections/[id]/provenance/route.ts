@@ -5,8 +5,8 @@ import { inspections } from "@/lib/db/schema";
 import { getFieldcallConfig } from "@/lib/fieldcall/config";
 import { checkFieldcallProvenance } from "@/lib/fieldcall/provenance-guard";
 import { provenancePatchBodySchema } from "@/lib/prefill/provenance-schema";
-import type { FieldProvenance } from "@/lib/prefill/types";
 import { requireInspectionAccess } from "@/lib/prefill/route-access";
+import type { FieldProvenance } from "@/lib/prefill/types";
 
 /**
  * PATCH /api/inspections/[id]/provenance
