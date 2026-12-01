@@ -412,49 +412,68 @@ describe("field tech scope", () => {
   it("not on the job in FieldCall: 403 not_on_job and nothing written", async () => {
     h.getUserRole.mockResolvedValue("field_tech");
     h.getUser.mockResolvedValue({ data: { user: { ...USER, email: "else@example.test" } } });
+    h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: "else@example.test" });
     const res = await POST(post({ jobId: JOB_ID }));
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("not_on_job");
     expect(h.insert).not.toHaveBeenCalled();
     expect(h.copy).not.toHaveBeenCalled();
   });
-  it("no profile row at all: the session email still decides (the draft is created, the name is blank)", async () => {
-    h.getUserRole.mockResolvedValue("field_tech");
-    h.loadProfile.mockResolvedValue(null);
-    expect((await POST(post({ jobId: JOB_ID }))).status).toBe(201);
-  });
-  it("the PROFILE email is never used: a profile edited to a colleague's address does not put the tech on their job", async () => {
-    h.getUserRole.mockResolvedValue("field_tech");
-    h.getUser.mockResolvedValue({ data: { user: { ...USER, email: "else@example.test" } } });
-    h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: "mike@example.test" });
+  const MISMATCH =
+    "Your sign-in email and your profile email don't match, so FieldCall jobs can't be matched to you. Ask an admin.";
+  const refused = async () => {
     const res = await POST(post({ jobId: JOB_ID }));
     expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe("not_on_job");
+    const body = await res.json();
+    expect(body.code).toBe("email_mismatch");
+    expect(body.error).toBe(MISMATCH);
+    expect(h.getPayload).not.toHaveBeenCalled();
     expect(h.insert).not.toHaveBeenCalled();
+    expect(h.copy).not.toHaveBeenCalled();
+  };
+  it("session and profile email equal (ignoring case and spaces): imports", async () => {
+    h.getUserRole.mockResolvedValue("field_tech");
+    h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: " MIKE@example.test" });
+    expect((await POST(post({ jobId: JOB_ID }))).status).toBe(201);
   });
-  it("and the session email wins in the other direction: a wrong profile email does not lock out the real tech", async () => {
+  it("the session email was changed (the profile still has the old one): refused", async () => {
+    h.getUserRole.mockResolvedValue("field_tech");
+    h.getUser.mockResolvedValue({ data: { user: { ...USER, email: "anna@example.test" } } });
+    h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: "mike@example.test" });
+    await refused();
+  });
+  it("the profile email differs from the session's: refused", async () => {
     h.getUserRole.mockResolvedValue("field_tech");
     h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: "else@example.test" });
-    expect((await POST(post({ jobId: JOB_ID }))).status).toBe(201);
+    await refused();
+  });
+  it.each([
+    ["no profile row", null],
+    ["a null profile email", { fullName: "Mike Ruiz", email: null }],
+    ["an empty profile email", { fullName: "Mike Ruiz", email: "  " }],
+  ])("%s: refused", async (_n, profile) => {
+    h.getUserRole.mockResolvedValue("field_tech");
+    h.loadProfile.mockResolvedValue(profile);
+    await refused();
   });
   it.each([
     ["no email", { ...USER, email: undefined }],
     ["an empty email", { ...USER, email: "" }],
     ["an email that was never confirmed", { ...USER, email_confirmed_at: undefined }],
     ["an email with a null confirmation", { ...USER, email_confirmed_at: null }],
-  ])("a field tech whose session has %s: 403 no_confirmed_email, FieldCall not called, nothing written", async (_n, user) => {
+  ])("a field tech whose session has %s: refused, FieldCall not called, nothing written", async (_n, user) => {
     h.getUserRole.mockResolvedValue("field_tech");
     h.getUser.mockResolvedValue({ data: { user } });
+    await refused();
+  });
+  it("a tech whose emails match but who is not on the job: still 403 not_on_job", async () => {
+    h.getUserRole.mockResolvedValue("field_tech");
+    h.getUser.mockResolvedValue({ data: { user: { ...USER, email: "else@example.test" } } });
+    h.loadProfile.mockResolvedValue({ fullName: "Mike Ruiz", email: "else@example.test" });
     const res = await POST(post({ jobId: JOB_ID }));
     expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.code).toBe("no_confirmed_email");
-    expect(body.error).toBe(
-      "Your sign-in has no confirmed email, so FieldCall jobs can't be matched to you. Ask an admin.",
-    );
-    expect(h.getPayload).not.toHaveBeenCalled();
+    expect((await res.json()).code).toBe("not_on_job");
     expect(h.insert).not.toHaveBeenCalled();
-    expect(h.copy).not.toHaveBeenCalled();
   });
   it("office staff and admins do not need an email on the session", async () => {
     h.getUser.mockResolvedValue({ data: { user: { id: USER.id } } });

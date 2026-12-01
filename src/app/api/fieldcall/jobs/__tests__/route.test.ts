@@ -113,40 +113,52 @@ describe("GET /api/fieldcall/jobs: access", () => {
 });
 
 describe("field_tech: who counts as on the job", () => {
-  it("the session email decides, not the profile row: a profile edited to a colleague's address sees nothing of theirs", async () => {
-    m.getUser.mockResolvedValue({ data: { user: { ...USER, email: "someone@example.test" } } });
-    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: "anna@example.test" });
-    const body = await (await call()).json();
-    expect(body.jobs).toEqual([]);
+  const MISMATCH =
+    "Your sign-in email and your profile email don't match, so FieldCall jobs can't be matched to you. Ask an admin.";
+  const expectRefused = async () => {
+    const res = await call();
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("email_mismatch");
+    expect(body.error).toBe(MISMATCH);
     expect(JSON.stringify(body)).not.toContain(OTHER_JOB);
-  });
-  it("a wrong profile email does not hide the tech's own jobs", async () => {
-    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: "nobody@example.test" });
+    expect(m.list).not.toHaveBeenCalled();
+  };
+  it("session and profile email equal: sees the jobs they were on", async () => {
+    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: " MIKE@example.test" });
     const body = await (await call()).json();
     expect(body.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([JOB_ID]);
+  });
+  it("the session email was changed to a colleague's: refused, nothing of theirs is shown", async () => {
+    m.getUser.mockResolvedValue({ data: { user: { ...USER, email: "anna@example.test" } } });
+    await expectRefused();
+  });
+  it("the profile differs from the session: refused", async () => {
+    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: "anna@example.test" });
+    await expectRefused();
+  });
+  it.each([
+    ["no profile row", null],
+    ["a null profile email", { fullName: "Mike Ruiz", email: null }],
+    ["an empty profile email", { fullName: "Mike Ruiz", email: "" }],
+  ])("%s: refused", async (_n, profile) => {
+    m.profile.mockResolvedValue(profile);
+    await expectRefused();
   });
   it.each([
     ["no email", { ...USER, email: undefined }],
     ["an unconfirmed email", { ...USER, email_confirmed_at: null }],
-  ])("a session with %s: 403 no_confirmed_email and FieldCall is not even called", async (_n, user) => {
+  ])("a session with %s: refused and FieldCall is not even called", async (_n, user) => {
     m.getUser.mockResolvedValue({ data: { user } });
-    const res = await call();
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.code).toBe("no_confirmed_email");
-    expect(body.error).toBe(
-      "Your sign-in has no confirmed email, so FieldCall jobs can't be matched to you. Ask an admin.",
-    );
-    expect(m.list).not.toHaveBeenCalled();
+    await expectRefused();
   });
-  it("office staff without an email on the session still get the list", async () => {
+  it("office staff and admins are not checked against a profile email", async () => {
     m.getUserRole.mockResolvedValue("office_staff");
-    m.getUser.mockResolvedValue({ data: { user: { id: "u2" } } });
+    m.profile.mockResolvedValue(null);
+    m.getUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
     expect((await call()).status).toBe(200);
+    expect(m.profile).not.toHaveBeenCalled();
   });
-});
-
-describe("field_tech", () => {
   it("sees only jobs they were on (email compared ignoring case and spaces)", async () => {
     const body = await (await call()).json();
     expect(body.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([JOB_ID]);

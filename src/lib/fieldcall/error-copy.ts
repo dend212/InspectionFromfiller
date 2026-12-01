@@ -17,8 +17,8 @@ export const FIELDCALL_ERROR_TEXT = {
     "FieldCall and this app disagree on the data format. Ask an admin to update the app.",
   fieldcall_job_not_found: "This job isn't available in FieldCall anymore.",
   not_importable: "This job isn't finished in FieldCall yet.",
-  no_confirmed_email:
-    "Your sign-in has no confirmed email, so FieldCall jobs can't be matched to you. Ask an admin.",
+  email_mismatch:
+    "Your sign-in email and your profile email don't match, so FieldCall jobs can't be matched to you. Ask an admin.",
 } satisfies Partial<Record<FieldcallRouteErrorCode, string>>;
 
 export const SESSION_EXPIRED_TEXT = "Your session expired. Sign in again.";

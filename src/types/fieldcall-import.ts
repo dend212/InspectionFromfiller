@@ -101,7 +101,7 @@ export type FieldcallRouteErrorCode =
   | "payload_too_large"
   | "already_imported"
   | "not_on_job"
-  | "no_confirmed_email"
+  | "email_mismatch"
   | "inspector_required"
   | "inspector_invalid"
   | "rate_limited"

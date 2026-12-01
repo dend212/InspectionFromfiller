@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getUserRole }));
 
-import { requireFieldcallImporter } from "../route-auth";
+import { fieldTechEmail, requireFieldcallImporter } from "../route-auth";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -34,5 +34,21 @@ describe("requireFieldcallImporter", () => {
       expect(r.role).toBe(role);
       expect(r.user.id).toBe("u1");
     }
+  });
+});
+
+describe("fieldTechEmail (session email AND profile email must agree)", () => {
+  const user = { email: " Mike@Example.test ", email_confirmed_at: "2026-01-01T00:00:00Z" };
+  it("equal after trimming and lower-casing: that address", () => {
+    expect(fieldTechEmail(user, "MIKE@example.TEST ")).toBe("mike@example.test");
+  });
+  it.each([
+    ["differs", user, "other@example.test"],
+    ["profile null", user, null],
+    ["profile empty", user, "   "],
+    ["session unconfirmed", { ...user, email_confirmed_at: null }, "mike@example.test"],
+    ["session has no email", { ...user, email: undefined }, "mike@example.test"],
+  ])("%s: null", (_n, u, profileEmail) => {
+    expect(fieldTechEmail(u as Parameters<typeof fieldTechEmail>[0], profileEmail)).toBeNull();
   });
 });

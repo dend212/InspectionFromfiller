@@ -47,3 +47,19 @@ export function verifiedSessionEmail(
   const email = (user.email ?? "").trim().toLowerCase();
   return email || null;
 }
+
+/**
+ * The address a field tech is matched to FieldCall jobs by. It must not depend on a Supabase Auth
+ * setting: BOTH the session's confirmed email AND the tech's own profiles.email (set by an admin when
+ * the user was created, and not changeable from the browser) must be equal after trimming and
+ * lower-casing. Null when they differ or either is missing.
+ */
+export function fieldTechEmail(
+  user: Pick<User, "email" | "email_confirmed_at">,
+  profileEmail: string | null | undefined,
+): string | null {
+  const session = verifiedSessionEmail(user);
+  const profile = (profileEmail ?? "").trim().toLowerCase();
+  if (!session || !profile || session !== profile) return null;
+  return session;
+}

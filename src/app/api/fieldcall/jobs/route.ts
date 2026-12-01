@@ -7,10 +7,15 @@ import {
   type FcpLinkedRow,
   findInspectionsByFcpJobIds,
   loadInspectorCandidates,
+  loadProfile,
 } from "@/lib/fieldcall/import-store";
 import { isOnJob, shortNames } from "@/lib/fieldcall/inspector";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
-import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
+import {
+  fieldTechEmail,
+  requireFieldcallImporter,
+  verifiedSessionEmail,
+} from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,
   fieldcallErrorResponse,
@@ -61,10 +66,22 @@ export async function GET() {
   if (!auth.ok) return auth.response;
   const { user, role } = auth;
 
-  // A field tech is matched to jobs by the email Supabase Auth verified for this session
-  const sessionEmail = verifiedSessionEmail(user);
-  if (role === "field_tech" && !sessionEmail) {
-    return errorResponse(403, "no_confirmed_email", FIELDCALL_ERROR_TEXT.no_confirmed_email);
+  // A field tech is matched to jobs by an email that BOTH their confirmed session and their own
+  // profile (set by an admin) carry; if they differ or either is missing they see no FieldCall jobs
+  // (office staff and admins: the plain confirmed session email, only for the "on this job" flag)
+  let sessionEmail: string | null = verifiedSessionEmail(user);
+  if (role === "field_tech") {
+    let profile: Awaited<ReturnType<typeof loadProfile>>;
+    try {
+      profile = await loadProfile(user.id);
+    } catch (err) {
+      logDbError("jobs_profile", err, {}, "fieldcall-import");
+      return internalErrorResponse();
+    }
+    sessionEmail = fieldTechEmail(user, profile?.email);
+    if (!sessionEmail) {
+      return errorResponse(403, "email_mismatch", FIELDCALL_ERROR_TEXT.email_mismatch);
+    }
   }
 
   const token = takeToken(`fieldcall-list:${user.id}`, { max: 10, windowMs: 60_000 });

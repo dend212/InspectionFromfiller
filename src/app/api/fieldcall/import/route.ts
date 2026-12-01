@@ -25,7 +25,7 @@ import {
 } from "@/lib/fieldcall/photos";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
 import { readJsonBody } from "@/lib/fieldcall/read-json";
-import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
+import { fieldTechEmail, requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,
   fieldcallErrorResponse,
@@ -115,10 +115,21 @@ export async function POST(request: Request) {
     );
   }
 
-  // A field tech is matched to jobs by the email Supabase Auth verified for this session
-  const sessionEmail = verifiedSessionEmail(user);
-  if (role === "field_tech" && !sessionEmail) {
-    return errorResponse(403, "no_confirmed_email", FIELDCALL_ERROR_TEXT.no_confirmed_email);
+  // A field tech is matched to jobs by an email that BOTH their confirmed session and their own
+  // profile (set by an admin) carry; if they differ or either is missing they cannot import
+  let sessionEmail: string | null = null;
+  let techProfile: Awaited<ReturnType<typeof loadProfile>> = null;
+  if (role === "field_tech") {
+    try {
+      techProfile = await loadProfile(user.id);
+    } catch (err) {
+      logDbError("profile", err, {}, SCOPE);
+      return internalErrorResponse();
+    }
+    sessionEmail = fieldTechEmail(user, techProfile?.email);
+    if (!sessionEmail) {
+      return errorResponse(403, "email_mismatch", FIELDCALL_ERROR_TEXT.email_mismatch);
+    }
   }
 
   // Content type and size are checked before anything is parsed
@@ -154,7 +165,7 @@ export async function POST(request: Request) {
       return errorResponse(422, "inspector_required", "Choose the inspector of record.");
     }
     const profile =
-      choice.kind === "self" || role === "field_tech" ? await loadProfile(user.id) : null;
+      role === "field_tech" ? techProfile : choice.kind === "self" ? await loadProfile(user.id) : null;
     let inspector: { id: string; fullName: string };
     if (choice.kind === "chosen") {
       const resolved = await resolveInspector(choice.id);

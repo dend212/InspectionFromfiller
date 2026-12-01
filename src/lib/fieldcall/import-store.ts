@@ -66,10 +66,15 @@ export async function insertFieldcallInspection(
   return row.id;
 }
 
-/** Name only. The profile email is editable by its owner, so nothing here may read it for matching */
-export async function loadProfile(userId: string): Promise<{ fullName: string } | null> {
+/**
+ * Name and email. The email is set by an admin when the user is created and the browser cannot change
+ * it (migration 0017); it is used only together with the session's confirmed email, never alone.
+ */
+export async function loadProfile(
+  userId: string,
+): Promise<{ fullName: string; email: string | null } | null> {
   const [profile] = await db
-    .select({ fullName: profiles.fullName })
+    .select({ fullName: profiles.fullName, email: profiles.email })
     .from(profiles)
     .where(eq(profiles.id, userId))
     .limit(1);
