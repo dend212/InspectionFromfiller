@@ -129,3 +129,22 @@ it("rejects a report GET with an extra response field", async () => {
   );
   await expect(getFieldcallReportStatus(id)).rejects.toMatchObject({ code: "bad_response" });
 });
+
+it.each([201, 204])("handles status %i without retrying a malformed success", async (status) => {
+  vi.restoreAllMocks();
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    status === 204
+      ? new Response(null, { status })
+      : new Response(JSON.stringify({ reportSentAt: "2026-01-01T00:00:00Z", pdf: "stored" }), {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+  );
+  if (status === 201)
+    expect((await putFieldcallReport(id, body, { timeoutMs: 1000 })).pdf).toBe("stored");
+  else
+    await expect(putFieldcallReport(id, body, { timeoutMs: 1000 })).rejects.toMatchObject({
+      code: "bad_response",
+    });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

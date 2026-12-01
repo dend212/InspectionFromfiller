@@ -214,10 +214,10 @@ async function attemptOnce(
   } catch {
     return { kind: "transient" }; // network error, redirect refused, or the 15 s timeout
   }
-  if (res.status === 200) {
+  if (res.status >= 200 && res.status < 300) {
     if (!isJsonContentType(res.headers.get("content-type"))) {
       await res.body?.cancel().catch(() => undefined);
-      return { kind: "transient", status: 200, badBody: true };
+      return { kind: "transient", status: res.status, badBody: true };
     }
     let data: unknown;
     try {
@@ -227,7 +227,7 @@ async function attemptOnce(
     } catch (err) {
       // a body that stopped because the signal fired is a timeout (transient); anything else is bad JSON
       if (signal.aborted) return { kind: "transient" };
-      return { kind: "transient", status: 200, badBody: err instanceof SyntaxError };
+      return { kind: "transient", status: res.status, badBody: true };
     }
     const expires = res.headers.get("x-key-expires-at");
     return {
@@ -318,6 +318,8 @@ async function runWithRetries(
     }
     if (attempt.kind === "ok") return { data: attempt.data, keyExpiresAt: attempt.keyExpiresAt };
     if (callSignal.aborted) throw new FieldcallError("unavailable");
+    if (attempt.kind === "transient" && attempt.badBody)
+      throw new FieldcallError("bad_response", attempt.status);
     if (attempt.kind === "too_big") {
       console.warn(`[fieldcall] ${label} → 200 (body over the size limit)`);
       throw new FieldcallError("bad_response", 200);
