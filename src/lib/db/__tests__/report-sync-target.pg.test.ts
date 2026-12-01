@@ -100,4 +100,34 @@ suite("report sync target query", () => {
     const [row] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
     expect(row.fcp_report_sync_status).toBeNull();
   });
+  it("does not replace a completed sync with a later failure for the same finalization", async () => {
+    const { loadReportSyncTarget, markReportSyncPending, syncReportToFieldcall } = await import(
+      "@/lib/fieldcall/report-sync"
+    );
+    await sql`UPDATE inspections SET fcp_job_id = ${id}, finalized_pdf_path = ${`reports/${id}/report.pdf`}, completed_at = date_trunc('milliseconds', now()), fcp_report_sync_status = 'done' WHERE id = ${id}`;
+    const target = (await loadReportSyncTarget(id))!;
+    await markReportSyncPending(id, target.completedAt);
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: target.completedAt,
+        deadline: Date.now() + 10000,
+      },
+      {
+        load: async () => ({
+          id,
+          fcpJobId: id,
+          finalizedPdfPath: `reports/${id}/report.pdf`,
+          completedAt: target.completedAt,
+          facilityAddress: null,
+        }),
+        download: async () => {
+          throw new Error("missing");
+        },
+      },
+    );
+    const [row] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
+    expect(row.fcp_report_sync_status).toBe("done");
+  });
 });

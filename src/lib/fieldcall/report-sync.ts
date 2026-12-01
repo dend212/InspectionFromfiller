@@ -84,6 +84,9 @@ const defaults: SyncDeps = {
         .where(
           and(
             eq(inspections.id, id),
+            ...(outcome.status === "failed"
+              ? [sql`${inspections.fcpReportSyncStatus} IS DISTINCT FROM 'done'`]
+              : []),
             sql`${inspections.completedAt} IS NOT DISTINCT FROM ${sql.param(expected, inspections.completedAt)}`,
           ),
         )
@@ -107,6 +110,7 @@ export async function markReportSyncPending(
       and(
         eq(inspections.id, id),
         isNotNull(inspections.fcpJobId),
+        sql`${inspections.fcpReportSyncStatus} IS DISTINCT FROM 'done'`,
         isNotNull(inspections.finalizedPdfPath),
         sql`${inspections.completedAt} IS NOT DISTINCT FROM ${sql.param(expectedCompletedAt, inspections.completedAt)}`,
       ),
