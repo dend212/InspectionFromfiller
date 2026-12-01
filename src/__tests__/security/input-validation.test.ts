@@ -321,7 +321,7 @@ describe("Input Validation & Injection Tests", () => {
         const res = await POST(req, { params: Promise.resolve({ id: inspId }) });
         expect(res.status).toBe(400);
         const json = await res.json();
-        expect(json.error).toMatch(/invalid storage path/i);
+        expect(json.error).toBe("That upload could not be saved. Reload the page and try again.");
       }
     });
 
