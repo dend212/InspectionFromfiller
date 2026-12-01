@@ -411,3 +411,27 @@ it("clears the payment prompt when reopened", async () => {
   rerender(<SendEmailDialog {...defaultProps} open />);
   await waitFor(() => expect(screen.queryByText("No invoice.")).toBeNull());
 });
+
+it("keeps the send id after an ambiguous gateway failure", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 504,
+      json: async () => {
+        throw new Error("not JSON");
+      },
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SendEmailDialog {...defaultProps} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).sendId).toBe(
+    JSON.parse(fetcher.mock.calls[2][1].body).sendId,
+  );
+});

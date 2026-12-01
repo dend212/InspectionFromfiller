@@ -133,7 +133,7 @@ SewerTime Septic`;
       });
 
       if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (
           res.status === 409 &&
           ["payment_owed", "no_invoice", "payment_unknown"].includes(data.code)
@@ -142,8 +142,16 @@ SewerTime Septic`;
           setSendAnyway(false);
           return;
         }
-        setSendId(crypto.randomUUID());
-        throw new Error(data.error || "Failed to send email");
+        if (
+          (res.status >= 400 && res.status < 500 && typeof data.error === "string") ||
+          res.status === 502
+        )
+          setSendId(crypto.randomUUID());
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : "Could not confirm the email was sent. Please retry without changing its contents.",
+        );
       }
 
       setSendId(crypto.randomUUID());
@@ -151,7 +159,6 @@ SewerTime Septic`;
       toast.success(`Report sent successfully to ${recipientEmail.trim()}`);
       onOpenChange(false);
     } catch (err) {
-      setSendId(crypto.randomUUID());
       toast.error(err instanceof Error ? err.message : "Failed to send email");
     } finally {
       setIsSending(false);

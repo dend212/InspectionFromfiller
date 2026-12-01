@@ -221,30 +221,40 @@ SewerTime Septic`;
 
   // Record send history (only after successful send)
   const sentAt = new Date();
-  await db.insert(inspectionEmails).values({
-    inspectionId: id,
-    recipientEmail,
-    subject,
-    sentBy: user.id,
-    sentAt,
-  });
+  let historySaved = true;
+  try {
+    await db.insert(inspectionEmails).values({
+      inspectionId: id,
+      recipientEmail,
+      subject,
+      sentBy: user.id,
+      sentAt,
+    });
+  } catch {
+    historySaved = false;
+    console.error("[send-email] email history write failed");
+  }
 
   // Persist customerEmail on the inspection for future pre-fill
   // If the address differs from the one FieldCall gave, its provenance entry is marked edited, so the
   // dialog stops saying "Pre-filled from FieldCall" for it
-  const editedProvenance = afterEmailSaved(
-    inspection.fieldProvenance as FieldProvenance | null,
-    recipientEmail,
-    new Date().toISOString(),
-  );
-  await db
-    .update(inspections)
-    .set({
-      customerEmail: recipientEmail,
-      ...(editedProvenance ? { fieldProvenance: editedProvenance } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(inspections.id, id));
+  try {
+    const editedProvenance = afterEmailSaved(
+      inspection.fieldProvenance as FieldProvenance | null,
+      recipientEmail,
+      new Date().toISOString(),
+    );
+    await db
+      .update(inspections)
+      .set({
+        customerEmail: recipientEmail,
+        ...(editedProvenance ? { fieldProvenance: editedProvenance } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(inspections.id, id));
+  } catch {
+    console.error("[send-email] customer email write failed");
+  }
 
   if (inspection.fcpJobId) {
     try {
@@ -275,6 +285,7 @@ SewerTime Septic`;
   }
   return NextResponse.json({
     fieldcall: inspection.fcpJobId ? "pending" : null,
+    historySaved,
     success: true,
     sentAt: sentAt.toISOString(),
   });

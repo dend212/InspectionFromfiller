@@ -678,3 +678,18 @@ describe("FieldCall payment gate", () => {
     expect(mockAfter).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  "insert",
+  "update",
+])("continues the sync after accepted email when %s fails", async (operation) => {
+  mockDbSelect
+    .mockResolvedValueOnce([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }])
+    .mockResolvedValueOnce([{ fullName: "Office" }]);
+  if (operation === "insert") mockDbInsert.mockRejectedValueOnce(new Error("private"));
+  else mockDbUpdate.mockRejectedValueOnce(new Error("private"));
+  const response = await POST(makeRequest({ ...VALID_BODY, confirmUnpaid: true }), makeParams());
+  expect(response.status).toBe(200);
+  expect(mockPending).toHaveBeenCalled();
+  expect(mockAfter).toHaveBeenCalled();
+});
