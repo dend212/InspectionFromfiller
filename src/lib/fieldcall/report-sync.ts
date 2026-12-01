@@ -84,7 +84,7 @@ const defaults: SyncDeps = {
         .where(
           and(
             eq(inspections.id, id),
-            sql`${inspections.completedAt} IS NOT DISTINCT FROM ${expected}`,
+            sql`${inspections.completedAt} IS NOT DISTINCT FROM ${sql.param(expected, inspections.completedAt)}`,
           ),
         )
         .returning({ id: inspections.id })

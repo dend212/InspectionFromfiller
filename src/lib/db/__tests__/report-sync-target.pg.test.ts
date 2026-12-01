@@ -34,4 +34,59 @@ suite("report sync target query", () => {
     await sent(new Date(completedAt.getTime() + 1000));
     expect((await loadReportSyncTarget(id))?.sentAt).toBeTruthy();
   });
+  it("persists sync outcomes against the same completed timestamp", async () => {
+    const { loadReportSyncTarget, syncReportToFieldcall } = await import(
+      "@/lib/fieldcall/report-sync"
+    );
+    await sql`UPDATE inspections SET fcp_job_id = ${id}, finalized_pdf_path = ${`reports/${id}/report.pdf`} WHERE id = ${id}`;
+    const target = await loadReportSyncTarget(id);
+    const row = {
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: `reports/${id}/report.pdf`,
+      completedAt: target!.completedAt,
+      facilityAddress: null,
+    };
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: target!.completedAt,
+        deadline: Date.now() + 10000,
+      },
+      {
+        load: async () => row,
+        download: async () => new TextEncoder().encode("%PDF-test"),
+        sign: async () => "https://example.test/test",
+        put: async () => ({
+          reportSentAt: "2026-01-01T00:00:00Z",
+          alreadySent: false,
+          pdf: "stored",
+        }),
+      },
+    );
+    const [actual] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
+    expect(actual.fcp_report_sync_status).toBe("done");
+    await sql`UPDATE inspections SET completed_at = completed_at + interval '1 minute', fcp_report_sync_status = NULL WHERE id = ${id}`;
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: target!.completedAt,
+        deadline: Date.now() + 10000,
+      },
+      {
+        load: async () => row,
+        download: async () => new TextEncoder().encode("%PDF-test"),
+        sign: async () => "https://example.test/test",
+        put: async () => ({
+          reportSentAt: "2026-01-01T00:00:00Z",
+          alreadySent: false,
+          pdf: "stored",
+        }),
+      },
+    );
+    const [superseded] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
+    expect(superseded.fcp_report_sync_status).toBeNull();
+  });
 });
