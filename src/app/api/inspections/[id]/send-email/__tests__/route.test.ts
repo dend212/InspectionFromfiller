@@ -651,4 +651,15 @@ describe("FieldCall payment gate", () => {
     expect(mockPending).not.toHaveBeenCalled();
     expect(mockAfter).not.toHaveBeenCalled();
   });
+  it("uses the same provider idempotency key for a repeated request", async () => {
+    const sendId = "11111111-1111-4111-8111-111111111111";
+    mockDbSelect.mockImplementation(() =>
+      Promise.resolve([{ ...FINALIZED_INSPECTION, fcpJobId: "linked", fullName: "Office" }]),
+    );
+    const body = { ...VALID_BODY, sendId, confirmUnpaid: true };
+    expect((await POST(makeRequest(body), makeParams())).status).toBe(200);
+    expect((await POST(makeRequest(body), makeParams())).status).toBe(200);
+    expect(mockResendSend).toHaveBeenCalledTimes(2);
+    expect(mockResendSend.mock.calls[0][1]).toEqual(mockResendSend.mock.calls[1][1]);
+  });
 });

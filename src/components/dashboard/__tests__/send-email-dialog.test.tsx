@@ -392,3 +392,22 @@ it("replaces the send id after a send error", async () => {
     JSON.parse(fetcher.mock.calls[2][1].body).sendId,
   );
 });
+
+it("clears the payment prompt when reopened", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: "no_invoice", error: "No invoice." }),
+    })
+    .mockResolvedValue({ ok: true, json: async () => [] });
+  vi.stubGlobal("fetch", fetcher);
+  const { rerender } = render(<SendEmailDialog {...defaultProps} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: /send email/i }));
+  expect(await screen.findByText("No invoice.")).toBeInTheDocument();
+  rerender(<SendEmailDialog {...defaultProps} open={false} />);
+  rerender(<SendEmailDialog {...defaultProps} open />);
+  await waitFor(() => expect(screen.queryByText("No invoice.")).toBeNull());
+});
