@@ -662,4 +662,19 @@ describe("FieldCall payment gate", () => {
     expect(mockResendSend).toHaveBeenCalledTimes(2);
     expect(mockResendSend.mock.calls[0][1]).toEqual(mockResendSend.mock.calls[1][1]);
   });
+  it.each([
+    undefined,
+    "https://example.test/summary",
+  ])("never records a linked send when Resend throws", async (summaryUrl) => {
+    mockDbSelect.mockResolvedValue([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }]);
+    mockResendSend.mockRejectedValueOnce(new Error("private"));
+    const response = await POST(
+      makeRequest({ ...VALID_BODY, summaryUrl, confirmUnpaid: true }),
+      makeParams(),
+    );
+    expect(response.status).toBe(500);
+    expect(mockDbInsert).not.toHaveBeenCalled();
+    expect(mockPending).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
 });

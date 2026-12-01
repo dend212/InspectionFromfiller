@@ -106,4 +106,19 @@ suite("migration 0018", () => {
       await sql`DELETE FROM storage.objects WHERE name IN (${photo}, ${report})`;
     }
   });
+  it("preserves existing inspection sync fields on reapplication", async () => {
+    const profile = "00000000-0000-4000-8000-000000000183";
+    const inspection = "00000000-0000-4000-8000-000000000184";
+    await sql`INSERT INTO profiles (id, full_name, email) VALUES (${profile}, 'Existing row', 'existing@example.test')`;
+    await sql`INSERT INTO inspections (id, inspector_id) VALUES (${inspection}, ${profile})`;
+    try {
+      await sql.begin((tx) => tx.unsafe(migration()));
+      const [row] =
+        await sql`SELECT fcp_report_sync_status, fcp_report_sync_error, fcp_report_sync_updated_at FROM inspections WHERE id = ${inspection}`;
+      expect(Object.values(row)).toEqual([null, null, null]);
+    } finally {
+      await sql`DELETE FROM inspections WHERE id = ${inspection}`;
+      await sql`DELETE FROM profiles WHERE id = ${profile}`;
+    }
+  });
 });
