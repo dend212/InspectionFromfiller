@@ -14,6 +14,14 @@ import { buildDownloadFilename } from "@/lib/storage/pdf-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
+function logPostSendFailure(scope: "history" | "customer", error: unknown): void {
+  const name =
+    error instanceof Error && ["Error", "TypeError", "RangeError"].includes(error.name)
+      ? error.name
+      : "unknown";
+  console.error(`[send-email] ${scope} write failed name=${name}`);
+}
+
 /**
  * POST /api/inspections/[id]/send-email
  * Downloads finalized PDF from storage, sends via Resend with attachment,
@@ -230,9 +238,9 @@ SewerTime Septic`;
       sentBy: user.id,
       sentAt,
     });
-  } catch {
+  } catch (error) {
     historySaved = false;
-    console.error("[send-email] email history write failed");
+    logPostSendFailure("history", error);
   }
 
   // Persist customerEmail on the inspection for future pre-fill
@@ -252,8 +260,8 @@ SewerTime Septic`;
         updatedAt: new Date(),
       })
       .where(eq(inspections.id, id));
-  } catch {
-    console.error("[send-email] customer email write failed");
+  } catch (error) {
+    logPostSendFailure("customer", error);
   }
 
   if (inspection.fcpJobId) {

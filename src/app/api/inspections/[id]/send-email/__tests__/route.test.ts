@@ -686,12 +686,16 @@ it.each([
   mockDbSelect
     .mockResolvedValueOnce([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }])
     .mockResolvedValueOnce([{ fullName: "Office" }]);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
   if (operation === "insert") mockDbInsert.mockRejectedValueOnce(new Error("private"));
   else mockDbUpdate.mockRejectedValueOnce(new Error("private"));
   const response = await POST(makeRequest({ ...VALID_BODY, confirmUnpaid: true }), makeParams());
   expect(response.status).toBe(200);
   expect(mockPending).toHaveBeenCalled();
   expect(mockAfter).toHaveBeenCalled();
+  expect(JSON.stringify(log.mock.calls)).toContain("name=Error");
+  expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+  log.mockRestore();
 });
 
 describe.each([false, true])("failure matrix linked=%s", (linked) => {
