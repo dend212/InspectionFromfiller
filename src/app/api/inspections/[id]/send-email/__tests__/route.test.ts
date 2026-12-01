@@ -85,6 +85,7 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/db/schema", () => ({
   inspections: { id: "id", customerEmail: "customer_email" },
   inspectionEmails: {},
+  profiles: { id: "id", fullName: "full_name" },
 }));
 
 vi.mock("drizzle-orm", () => ({
@@ -93,6 +94,25 @@ vi.mock("drizzle-orm", () => ({
 
 vi.mock("@/lib/storage/pdf-storage", () => ({
   buildDownloadFilename: vi.fn(() => "123-Main-St_ADEQ_2026-03-03.pdf"),
+}));
+
+const { mockGate, mockPending, mockSync, mockAfter } = vi.hoisted(() => ({
+  mockGate: vi.fn(),
+  mockPending: vi.fn(),
+  mockSync: vi.fn(),
+  mockAfter: vi.fn(),
+}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: mockAfter,
+}));
+vi.mock("@/lib/fieldcall/report-gate", () => ({
+  checkReportPayment: mockGate,
+  paymentGateMessage: () => "Payment is owed.",
+}));
+vi.mock("@/lib/fieldcall/report-sync", () => ({
+  markReportSyncPending: mockPending,
+  syncReportToFieldcall: mockSync,
 }));
 
 // ---------------------------------------------------------------------------
@@ -250,10 +270,7 @@ describe("POST /api/inspections/[id]/send-email", () => {
     });
 
     it("returns 400 when recipientEmail is missing", async () => {
-      const res = await POST(
-        makeRequest({ subject: "Test", personalNote: "" }),
-        makeParams(),
-      );
+      const res = await POST(makeRequest({ subject: "Test", personalNote: "" }), makeParams());
       expect(res.status).toBe(400);
       const json = await res.json();
       expect(json.error).toMatch(/valid recipient email/i);
@@ -270,10 +287,7 @@ describe("POST /api/inspections/[id]/send-email", () => {
     });
 
     it("returns 400 when subject is missing", async () => {
-      const res = await POST(
-        makeRequest({ recipientEmail: "test@example.com" }),
-        makeParams(),
-      );
+      const res = await POST(makeRequest({ recipientEmail: "test@example.com" }), makeParams());
       expect(res.status).toBe(400);
       const json = await res.json();
       expect(json.error).toMatch(/subject is required/i);
@@ -294,10 +308,12 @@ describe("POST /api/inspections/[id]/send-email", () => {
     });
 
     it("returns 400 when inspection has no finalized PDF", async () => {
-      mockDbSelect.mockResolvedValueOnce([{
-        ...FINALIZED_INSPECTION,
-        finalizedPdfPath: null,
-      }]);
+      mockDbSelect.mockResolvedValueOnce([
+        {
+          ...FINALIZED_INSPECTION,
+          finalizedPdfPath: null,
+        },
+      ]);
 
       const res = await POST(makeRequest(VALID_BODY), makeParams());
       expect(res.status).toBe(400);
@@ -507,10 +523,15 @@ describe("POST /api/inspections/[id]/send-email", () => {
       mockDbSelect.mockResolvedValue([withEntry]);
       await POST(makeRequest(VALID_BODY), makeParams());
       const sets = () =>
-        vi.mocked(db.update).mock.results.flatMap(
-          (r) => (r.value as { set: { mock: { calls: unknown[][] } } }).set.mock.calls,
-        );
-      const first = sets().at(-1)?.[0] as { customerEmail: string; fieldProvenance?: Record<string, { state: string }> };
+        vi
+          .mocked(db.update)
+          .mock.results.flatMap(
+            (r) => (r.value as { set: { mock: { calls: unknown[][] } } }).set.mock.calls,
+          );
+      const first = sets().at(-1)?.[0] as {
+        customerEmail: string;
+        fieldProvenance?: Record<string, { state: string }>;
+      };
       expect(first.customerEmail).toBe("customer@example.com");
       expect(first.fieldProvenance?.customerEmail.state).toBe("edited");
 
@@ -529,5 +550,44 @@ describe("POST /api/inspections/[id]/send-email", () => {
       const { db } = await import("@/lib/db");
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("FieldCall payment gate", () => {
+  it("blocks a linked report when payment is owed", async () => {
+    mockDbSelect.mockResolvedValue([
+      { ...FINALIZED_INSPECTION, fcpJobId: "linked", fcpJobNumber: "J1" },
+    ]);
+    mockGate.mockResolvedValue({ ok: false, code: "payment_owed", balanceCents: 100 });
+    const response = await POST(makeRequest(VALID_BODY), makeParams());
+    expect(response.status).toBe(409);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(mockDbInsert).not.toHaveBeenCalled();
+  });
+  it("schedules the sync after a confirmed send with an idempotency key", async () => {
+    const sendId = "11111111-1111-4111-8111-111111111111";
+    mockDbSelect
+      .mockResolvedValueOnce([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }])
+      .mockResolvedValueOnce([{ fullName: "Office User" }]);
+    const response = await POST(
+      makeRequest({ ...VALID_BODY, confirmUnpaid: true, sendId }),
+      makeParams(),
+    );
+    expect(response.status).toBe(200);
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockResendSend.mock.calls[0][1]).toEqual({
+      idempotencyKey: `inspection-email/insp-1/${sendId}`,
+    });
+    expect(mockPending).toHaveBeenCalledOnce();
+    expect(mockAfter).toHaveBeenCalledOnce();
+    await mockAfter.mock.calls[0][0]();
+    expect(mockSync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inspectionId: "insp-1",
+        sentByName: "Office User",
+        expectedCompletedAt: FINALIZED_INSPECTION.completedAt,
+        expectedSha256: expect.any(String),
+      }),
+    );
   });
 });

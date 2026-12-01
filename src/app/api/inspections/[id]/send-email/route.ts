@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { db } from "@/lib/db";
-import { inspectionEmails, inspections } from "@/lib/db/schema";
+import { inspectionEmails, inspections, profiles } from "@/lib/db/schema";
 import { failedSendResponse } from "@/lib/email/send-result";
 import { afterEmailSaved } from "@/lib/fieldcall/customer-email";
+import { checkReportPayment, paymentGateMessage } from "@/lib/fieldcall/report-gate";
+import { markReportSyncPending, syncReportToFieldcall } from "@/lib/fieldcall/report-sync";
+import { logDbError } from "@/lib/log-db-error";
 import type { FieldProvenance } from "@/lib/prefill/types";
 import { buildDownloadFilename } from "@/lib/storage/pdf-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,7 +20,9 @@ import { createClient } from "@/lib/supabase/server";
  * records send history in inspection_emails table, and persists customerEmail.
  * Allowed: admin or office_staff only.
  */
+export const maxDuration = 300;
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const requestStart = Date.now();
   const { id } = await params;
   const supabase = await createClient();
   const {
@@ -48,14 +54,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // Parse request body
-  let body: { recipientEmail?: string; subject?: string; personalNote?: string; summaryUrl?: string };
+  let body: {
+    recipientEmail?: string;
+    subject?: string;
+    personalNote?: string;
+    summaryUrl?: string;
+    confirmUnpaid?: unknown;
+    sendId?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { recipientEmail, subject, personalNote, summaryUrl } = body;
+  const { recipientEmail, subject, personalNote, summaryUrl, confirmUnpaid, sendId } = body;
+  if (
+    (confirmUnpaid !== undefined && typeof confirmUnpaid !== "boolean") ||
+    (sendId !== undefined &&
+      (typeof sendId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sendId)))
+  )
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
   if (!recipientEmail || !recipientEmail.includes("@")) {
     return NextResponse.json({ error: "A valid recipient email is required" }, { status: 400 });
@@ -79,6 +99,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
   }
 
+  if (inspection.fcpJobId && confirmUnpaid !== true) {
+    const gate = await checkReportPayment(inspection.fcpJobId);
+    if (!gate.ok)
+      return NextResponse.json(
+        {
+          error: paymentGateMessage(gate, inspection.fcpJobNumber),
+          code: gate.code,
+          ...(gate.code === "payment_owed" ? { balanceCents: gate.balanceCents } : {}),
+        },
+        { status: 409 },
+      );
+  }
+  const sendOptions =
+    typeof sendId === "string" ? { idempotencyKey: `inspection-email/${id}/${sendId}` } : undefined;
+  let emailedSha256: string | undefined;
   const addressLine = inspection.facilityAddress || "the inspected property";
   const notePart = personalNote ? `${personalNote}\n\n` : "";
   const resend = new Resend(process.env.RESEND_API_KEY!);
@@ -100,12 +135,15 @@ Best regards,
 SewerTime Septic`;
 
     try {
-      const result = await resend.emails.send({
-        from: fromAddress,
-        to: [recipientEmail],
-        subject,
-        text: emailBody,
-      });
+      const result = await resend.emails.send(
+        {
+          from: fromAddress,
+          to: [recipientEmail],
+          subject,
+          text: emailBody,
+        },
+        sendOptions,
+      );
       const failed = failedSendResponse(result);
       if (failed) return failed;
     } catch (err) {
@@ -128,6 +166,7 @@ SewerTime Septic`;
     const buffer = Buffer.from(await blob.arrayBuffer());
     console.log(`[send-email] PDF size: ${(buffer.length / 1024 / 1024).toFixed(2)}MB`);
 
+    emailedSha256 = createHash("sha256").update(buffer).digest("hex");
     const base64Size = buffer.length * (4 / 3);
     const MAX_ATTACHMENT_SIZE = 35 * 1024 * 1024;
     if (base64Size > MAX_ATTACHMENT_SIZE) {
@@ -152,18 +191,21 @@ Best regards,
 SewerTime Septic`;
 
     try {
-      const result = await resend.emails.send({
-        from: fromAddress,
-        to: [recipientEmail],
-        subject,
-        text: emailBody,
-        attachments: [
-          {
-            content: buffer.toString("base64"),
-            filename: downloadFilename,
-          },
-        ],
-      });
+      const result = await resend.emails.send(
+        {
+          from: fromAddress,
+          to: [recipientEmail],
+          subject,
+          text: emailBody,
+          attachments: [
+            {
+              content: buffer.toString("base64"),
+              filename: downloadFilename,
+            },
+          ],
+        },
+        sendOptions,
+      );
       const failed = failedSendResponse(result);
       if (failed) return failed;
     } catch (err) {
@@ -200,7 +242,35 @@ SewerTime Septic`;
     })
     .where(eq(inspections.id, id));
 
+  if (inspection.fcpJobId) {
+    try {
+      await markReportSyncPending(id);
+    } catch (err) {
+      logDbError("pending", err, {}, "fieldcall-report");
+    }
+    let sentByName = "an office user";
+    try {
+      const [profile] = await db
+        .select({ fullName: profiles.fullName })
+        .from(profiles)
+        .where(eq(profiles.id, user.id))
+        .limit(1);
+      sentByName = profile?.fullName || sentByName;
+    } catch (err) {
+      logDbError("sender", err, {}, "fieldcall-report");
+    }
+    after(async () => {
+      await syncReportToFieldcall({
+        inspectionId: id,
+        sentByName,
+        deadline: requestStart + 280_000,
+        expectedCompletedAt: inspection.completedAt,
+        expectedSha256: emailedSha256,
+      });
+    });
+  }
   return NextResponse.json({
+    fieldcall: inspection.fcpJobId ? "pending" : null,
     success: true,
     sentAt: sentAt.toISOString(),
   });
