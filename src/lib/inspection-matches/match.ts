@@ -89,10 +89,11 @@ export function buildMatchResult(
 ): InspectionMatchResult {
   // A picker row's own import is skipped: its Open existing button already covers it
   const ownImport = new Set((opts.excludeWorkizJobIds ?? []).filter(Boolean));
-  const ownFcpImport = new Set((opts.excludeFcpJobIds ?? []).filter(Boolean));
+  // FieldCall ids are compared lower-cased on both sides (the list lookup lower-cases too)
+  const ownFcpImport = new Set((opts.excludeFcpJobIds ?? []).filter(Boolean).map((id) => id.toLowerCase()));
   const matched = rows
     .filter((row) => !(row.workizJobId && ownImport.has(row.workizJobId)))
-    .filter((row) => !(row.fcpJobId && ownFcpImport.has(row.fcpJobId)))
+    .filter((row) => !(row.fcpJobId && ownFcpImport.has(row.fcpJobId.toLowerCase())))
     .map((row) => ({ row, reasons: matchReasons(query, row) }))
     .filter((m) => m.reasons.length > 0)
     .sort((a, b) => rank(a.reasons) - rank(b.reasons) || b.row.createdAt.getTime() - a.row.createdAt.getTime());

@@ -198,6 +198,19 @@ describe("buildMatchResult", () => {
     expect(result.matches.map((m) => m.inspectionId)).toEqual(["other"]);
   });
 
+  it("the own-import check ignores the case of the FieldCall job id on either side", () => {
+    const UP = "9A6CE4DB-2FBC-4607-8CB6-69030E616D6B";
+    const low = UP.toLowerCase();
+    const other = "11111111-2222-4333-8444-555555555555";
+    const rows = [both({ id: "own-low", fcpJobId: low }), both({ id: "own-up", fcpJobId: UP }), both({ id: "other", fcpJobId: other })];
+    expect(
+      buildMatchResult(input, rows, ADMIN, { ...opts, excludeFcpJobIds: [UP] }).matches.map((m) => m.inspectionId),
+    ).toEqual(["other"]);
+    expect(
+      buildMatchResult(input, rows, ADMIN, { ...opts, excludeFcpJobIds: [low] }).matches.map((m) => m.inspectionId),
+    ).toEqual(["other"]);
+  });
+
   it("maps the wire fields: empty strings for null text, ISO createdAt, invalid inspection date → null", () => {
     const [m] = buildMatchResult(input, [both({ facilityCity: null, inspectionDate: "10/06/2026" })], ADMIN, opts).matches;
     expect(m.facilityCity).toBe("");
