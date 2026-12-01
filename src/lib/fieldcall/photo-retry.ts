@@ -1,4 +1,5 @@
 import "server-only";
+import { onsiteRecordId } from "@/lib/prefill/sources";
 import type {
   FieldcallImportIssue,
   FieldcallPhotoReason,
@@ -46,6 +47,20 @@ function whyNotCopied(
   return status === "rejected" || status === "missing" ? status : "gone";
 }
 
+/** photo key -> source_ref for the given keys whose checklist answer is still in the payload */
+function answerSourceRefs(
+  result: Awaited<ReturnType<typeof getFieldcallPayload>>,
+  keys: readonly (typeof PHOTO_KEYS)[number][],
+): Map<string, string> {
+  const refs = new Map<string, string>();
+  if (result.kind !== "full") return refs;
+  for (const key of keys) {
+    const itemId = result.payload.onSite.answers[key]?.itemId;
+    if (itemId) refs.set(key, onsiteRecordId(itemId));
+  }
+  return refs;
+}
+
 /**
  * Fetches the job's payload again and copies the baffle photos that have no inspection_media row
  * yet (photos already copied are skipped by copyFieldcallPhotos), then updates the stored issue
@@ -78,8 +93,10 @@ export async function retryFieldcallPhotos(
     const fresh = await deps.getPayload(inspection.fcpJobId);
     return photoTargetsOf(fresh).find((t) => t.key === key)?.photo ?? null;
   };
+  // built only for a full payload: a header-only answer has nothing to copy or look up
+  const copyDeps = result.kind === "full" ? deps.copyDeps(refetchPhoto) : null;
   let results: PhotoCopyResult[] = [];
-  if (result.kind === "full") {
+  if (result.kind === "full" && copyDeps) {
     const base = result.payload;
     results = await copyFieldcallPhotos(
       {
@@ -89,15 +106,28 @@ export async function retryFieldcallPhotos(
         techShortNames: techShortNamesOf(base.techs),
         targets,
       },
-      deps.copyDeps(refetchPhoto),
+      copyDeps,
     );
   }
+  // A marker for a photo that was not a copy target (FieldCall no longer offers it). Its copy may
+  // already be stored from an earlier import or retry: that is done, not gone. The row is found by
+  // the photo's source_ref, built from the checklist item id that FieldCall still sends.
+  const sourceRefs = sourceRefsOf(targets);
+  const leftOver = markedKeys.filter((k) => !results.some((r) => r.key === k));
+  const itemRefs = answerSourceRefs(result, leftOver);
+  for (const [key, ref] of itemRefs) sourceRefs.set(key, ref);
+  const stored =
+    copyDeps && itemRefs.size > 0 ? await copyDeps.existingRefs(inspection.id) : new Set<string>();
   // a marker for a photo with no result gets the truth from FieldCall's own answer
-  for (const key of markedKeys) {
-    if (results.some((r) => r.key === key)) continue;
+  for (const key of leftOver) {
+    const ref = itemRefs.get(key);
+    if (ref && stored.has(ref)) {
+      results.push({ key, status: "already" });
+      continue;
+    }
     results.push({ key, status: "failed", reason: whyNotCopied(result, key) });
   }
-  await deps.recordIssues(inspection.id, results, deps.now().toISOString(), sourceRefsOf(targets));
+  await deps.recordIssues(inspection.id, results, deps.now().toISOString(), sourceRefs);
   return {
     copied: results.filter((r) => r.status === "copied").length,
     already: results.filter((r) => r.status === "already").length,

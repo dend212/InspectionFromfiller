@@ -233,6 +233,33 @@ describe("retryFieldcallPhotos", () => {
       );
       expect(out).toEqual({ copied: 0, already: 2, failed: [] });
     });
+    it("a photo FieldCall no longer offers but that is already copied counts as already, not gone", async () => {
+      for (const offered of [{ status: "rejected" }, { status: "missing" }, null]) {
+        const r = payloadWith(offered, undefined);
+        const inletItem = (r.payload.onSite.answers as Record<string, { itemId: string }>)[INLET]
+          .itemId;
+        const t = await mk(
+          {
+            getPayload: vi.fn(async () => r),
+          },
+          new Set([`fcp-item:${inletItem}`]),
+        );
+        const out = await retryFieldcallPhotos(
+          { ...INSPECTION, importIssues: [marker(INLET)] },
+          t.deps,
+        );
+        expect(out.failed).toEqual([]);
+        expect(out.already).toBe(1);
+        expect(recorded(t.record)).toContainEqual({ key: INLET, status: "already" });
+        // the store gets the photo's source_ref too, so its own late check can see the row
+        expect(t.record.mock.calls[0][3]?.get(INLET)).toBe(`fcp-item:${inletItem}`);
+      }
+    });
+    it("a photo no longer offered and NOT copied is still reported as gone", async () => {
+      const { out } = await run(payloadWith(null), [INLET]);
+      expect(out.failed).toContainEqual({ key: INLET, reason: "gone" });
+      expect(out.already).toBe(0);
+    });
     it("only keys that carry a marker get a synthesised result", async () => {
       const { out } = await run(payloadWith({ status: "rejected" }, { status: "rejected" }), [
         INLET,
