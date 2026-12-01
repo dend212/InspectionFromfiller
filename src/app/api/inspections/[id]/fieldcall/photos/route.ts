@@ -3,6 +3,7 @@ import { FieldcallError } from "@/lib/fieldcall/errors";
 import { UUID_RE } from "@/lib/fieldcall/ids";
 import { loadLinkedInspection } from "@/lib/fieldcall/import-store";
 import { retryFieldcallPhotos } from "@/lib/fieldcall/photo-retry";
+import { checkBodyHeaders } from "@/lib/fieldcall/read-json";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
 import { requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
 import {
@@ -24,10 +25,13 @@ const NOT_LINKED = "This report wasn't imported from FieldCall.";
  * draft. Role and ownership come from the session (checkInspectionAccess), only drafts, 10 a
  * minute per person. Photos already copied are skipped, so a double click changes nothing.
  */
-export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const auth = await requireFieldcallImporter();
   if (!auth.ok) return auth.response;
+  // This route reads no body; one that is sent must still be JSON and small
+  const refused = checkBodyHeaders(request);
+  if (refused) return refused;
   if (!UUID_RE.test(id)) return errorResponse(404, "not_linked", NOT_LINKED);
 
   try {

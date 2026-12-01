@@ -156,6 +156,64 @@ describe("access", () => {
     expect(maxDuration).toBe(300));
 });
 
+describe("request body: type and size are checked before parsing", () => {
+  const raw = (body: string, headers: Record<string, string>) =>
+    new Request("http://localhost/api/fieldcall/import", {
+      method: "POST",
+      body,
+      headers: { "Content-Length": String(new TextEncoder().encode(body).length), ...headers },
+    });
+  const good = JSON.stringify({ jobId: JOB_ID });
+  it.each([
+    ["text/plain", "text/plain"],
+    ["a form post", "application/x-www-form-urlencoded"],
+    ["multipart", "multipart/form-data; boundary=x"],
+  ])("415 for %s with a plain message and no lookups", async (_n, type) => {
+    const res = await POST(raw(good, { "Content-Type": type }));
+    expect(res.status).toBe(415);
+    const json = await res.json();
+    expect(json.code).toBe("unsupported_media_type");
+    expect(json.error).toBe("That request wasn't sent as JSON. Reload the page and try again.");
+    expect(h.find).not.toHaveBeenCalled();
+    expect(h.getPayload).not.toHaveBeenCalled();
+  });
+  it("415 with no content type", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/fieldcall/import", {
+        method: "POST",
+        body: good,
+        headers: { "Content-Type": "" },
+      }),
+    );
+    expect(res.status).toBe(415);
+  });
+  it("413 for a body over 10 KB, even when it would be valid JSON, and nothing is looked up", async () => {
+    const big = JSON.stringify({ jobId: JOB_ID, pad: "x".repeat(10_300) });
+    const res = await POST(raw(big, { "Content-Type": "application/json" }));
+    expect(res.status).toBe(413);
+    const json = await res.json();
+    expect(json.code).toBe("payload_too_large");
+    expect(json.error).toBe("That request is too big. Reload the page and try again.");
+    expect(h.find).not.toHaveBeenCalled();
+  });
+  it("a false small Content-Length cannot sneak a big body through", async () => {
+    const big = JSON.stringify({ jobId: JOB_ID, pad: "x".repeat(10_300) });
+    const res = await POST(
+      raw(big, { "Content-Type": "application/json", "Content-Length": "30" }),
+    );
+    expect([413, 400]).toContain(res.status);
+    expect(h.find).not.toHaveBeenCalled();
+  });
+  it("application/json with a charset still works", async () => {
+    const res = await POST(raw(good, { "Content-Type": "application/json; charset=utf-8" }));
+    expect(res.status).toBe(201);
+  });
+  it("an unsupported type counts against the rate limit like any request, after the session check", async () => {
+    h.getUser.mockResolvedValue({ data: { user: null } });
+    expect((await POST(raw(good, { "Content-Type": "text/plain" }))).status).toBe(401);
+  });
+});
+
 describe("request body", () => {
   it.each([
     ["missing jobId", {}],

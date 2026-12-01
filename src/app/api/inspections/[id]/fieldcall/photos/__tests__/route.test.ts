@@ -55,6 +55,36 @@ beforeEach(() => {
 describe("POST /api/inspections/[id]/fieldcall/photos", () => {
   it("maxDuration is 120", () => expect(maxDuration).toBe(120));
 
+  describe("a body it never reads is still checked", () => {
+    const withBody = (body: string, headers: Record<string, string>) =>
+      POST(
+        new Request("http://localhost/x", {
+          method: "POST",
+          body,
+          headers: { "Content-Length": String(new TextEncoder().encode(body).length), ...headers },
+        }),
+        { params: Promise.resolve({ id: ID }) },
+      );
+    it("415 for a body that is not JSON; nothing loaded, no photo work", async () => {
+      const res = await withBody("hello", { "Content-Type": "text/plain" });
+      expect(res.status).toBe(415);
+      expect((await res.json()).code).toBe("unsupported_media_type");
+      expect(m.load).not.toHaveBeenCalled();
+      expect(m.retry).not.toHaveBeenCalled();
+    });
+    it("413 for a body over 10 KB", async () => {
+      const res = await withBody(JSON.stringify({ a: "x".repeat(10_300) }), {
+        "Content-Type": "application/json",
+      });
+      expect(res.status).toBe(413);
+      expect(m.retry).not.toHaveBeenCalled();
+    });
+    it("a small JSON body and no body at all both work", async () => {
+      expect((await withBody("{}", { "Content-Type": "application/json" })).status).toBe(200);
+      expect((await call()).status).toBe(200);
+    });
+  });
+
   it("401 signed out; nothing loaded", async () => {
     m.getUser.mockResolvedValue({ data: { user: null } });
     expect((await call()).status).toBe(401);

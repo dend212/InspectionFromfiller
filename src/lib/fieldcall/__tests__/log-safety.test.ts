@@ -99,6 +99,7 @@ const json = (status: number, body: unknown) =>
 const post = (body: unknown) =>
   new Request("http://localhost/api/fieldcall/import", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 

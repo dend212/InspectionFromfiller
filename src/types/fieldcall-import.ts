@@ -96,6 +96,8 @@ export type FieldcallRouteErrorCode =
   | "fieldcall_job_not_found"
   | "not_importable"
   | "invalid_request"
+  | "unsupported_media_type"
+  | "payload_too_large"
   | "already_imported"
   | "not_on_job"
   | "no_confirmed_email"

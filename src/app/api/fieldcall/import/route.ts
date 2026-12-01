@@ -23,6 +23,7 @@ import {
   createPhotoCopyDeps,
   type PhotoCopyResult,
 } from "@/lib/fieldcall/photos";
+import { readJsonBody } from "@/lib/fieldcall/read-json";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
 import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
 import {
@@ -120,8 +121,10 @@ export async function POST(request: Request) {
     return errorResponse(403, "no_confirmed_email", FIELDCALL_ERROR_TEXT.no_confirmed_email);
   }
 
-  const raw: unknown = await request.json().catch(() => null);
-  const parsed = importBodySchema.safeParse(raw);
+  // Content type and size are checked before anything is parsed
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  const parsed = importBodySchema.safeParse(body.value);
   if (!parsed.success) {
     return errorResponse(
       400,
