@@ -155,8 +155,8 @@ SewerTime Septic`;
           return;
         }
         if (
-          (res.status >= 400 && res.status < 500 && typeof data.error === "string") ||
-          res.status === 502
+          typeof data.error === "string" &&
+          ((res.status >= 400 && res.status < 500) || res.status === 502)
         )
           setSendId(newSendId());
         throw new Error(
@@ -168,7 +168,16 @@ SewerTime Septic`;
 
       setSendId(newSendId());
       onSent?.();
-      toast.success(`Report sent successfully to ${recipientEmail.trim()}`);
+      const result = await res.json().catch(() => ({}));
+      toast.success(
+        `Report sent successfully to ${recipientEmail.trim()}`,
+        result.historySaved === false
+          ? {
+              description:
+                "The send history could not be saved. Retry in FieldCall may be unavailable.",
+            }
+          : undefined,
+      );
       onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send email");

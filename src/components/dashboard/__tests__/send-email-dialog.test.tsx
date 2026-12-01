@@ -453,3 +453,27 @@ it("generates a send id when randomUUID is unavailable", async () => {
   );
   vi.unstubAllGlobals();
 });
+
+it("keeps the send id after a non-JSON 502", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new Error("invalid");
+      },
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SendEmailDialog {...defaultProps} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).sendId).toBe(
+    JSON.parse(fetcher.mock.calls[2][1].body).sendId,
+  );
+});
