@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -367,5 +368,33 @@ describe("report sync", () => {
       deps,
     );
     expect(deps.put.mock.calls[0][1].pdf.sizeBytes).toBe(41943040);
+  });
+  it("mints a fresh 600-second signed URL on each real storage signing attempt", async () => {
+    const signed = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { signedUrl: "first" }, error: null })
+      .mockResolvedValueOnce({ data: { signedUrl: "second" }, error: null });
+    vi.mocked(createAdminClient).mockReturnValue({
+      storage: { from: () => ({ createSignedUrl: signed }) },
+    } as unknown as ReturnType<typeof createAdminClient>);
+    const deps = setup();
+    deps.put.mockRejectedValueOnce(new FieldcallError("unavailable", 502));
+    const { sign: _sign, ...otherDeps } = deps;
+    expect(
+      (
+        await syncReportToFieldcall(
+          {
+            inspectionId: id,
+            sentByName: "Office",
+            expectedCompletedAt: completedAt,
+            deadline: 100000,
+          },
+          otherDeps,
+        )
+      )?.status,
+    ).toBe("done");
+    expect(signed).toHaveBeenCalledTimes(2);
+    expect(signed).toHaveBeenCalledWith(row.finalizedPdfPath, 600);
+    expect(deps.put.mock.calls[0][1].pdf.url).not.toBe(deps.put.mock.calls[1][1].pdf.url);
   });
 });
