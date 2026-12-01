@@ -214,3 +214,34 @@ export async function syncReportToFieldcall(
     return linked ? fail("internal") : null;
   }
 }
+
+/** The latest email on or after the current finalization, including its sender. */
+export async function loadReportSyncTarget(id: string) {
+  const rows = await db.execute<{
+    id: string;
+    fcp_job_id: string | null;
+    finalized_pdf_path: string | null;
+    completed_at: Date | null;
+    sent_at: Date | null;
+    sent_by_name: string | null;
+  }>(sql`SELECT i.id, i.fcp_job_id, i.finalized_pdf_path, i.completed_at,
+      e.sent_at, p.full_name AS sent_by_name
+    FROM inspections i
+    LEFT JOIN LATERAL (
+      SELECT sent_at, sent_by FROM inspection_emails
+      WHERE inspection_id = i.id AND sent_at >= i.completed_at
+      ORDER BY sent_at DESC LIMIT 1
+    ) e ON true
+    LEFT JOIN profiles p ON p.id = e.sent_by
+    WHERE i.id = ${id} LIMIT 1`);
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    fcpJobId: row.fcp_job_id,
+    finalizedPdfPath: row.finalized_pdf_path,
+    completedAt: row.completed_at,
+    sentAt: row.sent_at,
+    sentByName: row.sent_by_name,
+  };
+}

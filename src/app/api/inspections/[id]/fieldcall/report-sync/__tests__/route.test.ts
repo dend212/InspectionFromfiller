@@ -1,0 +1,56 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  load: vi.fn(),
+  pending: vi.fn(),
+  sync: vi.fn(),
+  token: vi.fn(),
+}));
+vi.mock("@/lib/fieldcall/route-auth", () => ({ requireFieldcallImporter: mocks.auth }));
+vi.mock("@/lib/fieldcall/report-sync", () => ({
+  loadReportSyncTarget: mocks.load,
+  markReportSyncPending: mocks.pending,
+  syncReportToFieldcall: mocks.sync,
+}));
+vi.mock("@/lib/fieldcall/rate-limit", () => ({ takeToken: mocks.token }));
+
+import { POST } from "../route";
+
+const id = "11111111-1111-4111-8111-111111111111";
+const request = () => new Request("http://localhost", { method: "POST" });
+const params = { params: Promise.resolve({ id }) };
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.auth.mockResolvedValue({ ok: true, user: { id }, role: "admin" });
+  mocks.token.mockReturnValue({ ok: true });
+});
+describe("report sync retry", () => {
+  it("refuses reports not emailed after finalization", async () => {
+    mocks.load.mockResolvedValue({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt: new Date(),
+      sentAt: null,
+    });
+    expect((await POST(request(), params)).status).toBe(409);
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+  it("uses the original sender for a qualifying email", async () => {
+    const completedAt = new Date();
+    mocks.load.mockResolvedValue({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt,
+      sentAt: completedAt,
+      sentByName: "Original sender",
+    });
+    mocks.sync.mockResolvedValue({ status: "done", error: null });
+    expect((await POST(request(), params)).status).toBe(200);
+    expect(mocks.sync).toHaveBeenCalledWith(
+      expect.objectContaining({ sentByName: "Original sender", expectedCompletedAt: completedAt }),
+    );
+  });
+});
