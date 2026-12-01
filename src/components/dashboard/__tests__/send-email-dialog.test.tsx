@@ -435,3 +435,21 @@ it("keeps the send id after an ambiguous gateway failure", async () => {
     JSON.parse(fetcher.mock.calls[2][1].body).sendId,
   );
 });
+
+it("generates a send id when randomUUID is unavailable", async () => {
+  vi.stubGlobal("crypto", {
+    getRandomValues: (bytes: Uint8Array) => {
+      bytes.fill(7);
+      return bytes;
+    },
+  });
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
+  vi.stubGlobal("fetch", fetcher);
+  render(<SendEmailDialog {...defaultProps} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: /send email/i }));
+  const call = fetcher.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(JSON.parse(call![1].body).sendId).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  vi.unstubAllGlobals();
+});

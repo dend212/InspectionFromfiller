@@ -17,6 +17,18 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ImportSource } from "@/lib/fieldcall/import-source";
 
+function newSendId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === "function")
+    globalThis.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 interface EmailHistoryEntry {
   id: string;
   recipientEmail: string;
@@ -58,7 +70,7 @@ export function SendEmailDialog({
   const [personalNote, setPersonalNote] = useState("");
   const [gate, setGate] = useState<{ code: string; message: string } | null>(null);
   const [sendAnyway, setSendAnyway] = useState(false);
-  const [sendId, setSendId] = useState("");
+  const [sendId, setSendId] = useState(newSendId);
   const [isSending, setIsSending] = useState(false);
   const [emailHistory, setEmailHistory] = useState<EmailHistoryEntry[]>([]);
 
@@ -77,7 +89,7 @@ export function SendEmailDialog({
       setIsSending(false);
       setGate(null);
       setSendAnyway(false);
-      setSendId(crypto.randomUUID());
+      setSendId(newSendId());
 
       // Fetch send history
       fetch(`/api/inspections/${inspectionId}/emails`)
@@ -146,7 +158,7 @@ SewerTime Septic`;
           (res.status >= 400 && res.status < 500 && typeof data.error === "string") ||
           res.status === 502
         )
-          setSendId(crypto.randomUUID());
+          setSendId(newSendId());
         throw new Error(
           typeof data.error === "string"
             ? data.error
@@ -154,7 +166,7 @@ SewerTime Septic`;
         );
       }
 
-      setSendId(crypto.randomUUID());
+      setSendId(newSendId());
       onSent?.();
       toast.success(`Report sent successfully to ${recipientEmail.trim()}`);
       onOpenChange(false);
