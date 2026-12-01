@@ -239,8 +239,8 @@ export async function loadReportSyncTarget(id: string) {
     id: string;
     fcp_job_id: string | null;
     finalized_pdf_path: string | null;
-    completed_at: Date | null;
-    sent_at: Date | null;
+    completed_at: string | Date | null;
+    sent_at: string | Date | null;
     sent_by_name: string | null;
   }>(sql`SELECT i.id, i.fcp_job_id, i.finalized_pdf_path, i.completed_at,
       e.sent_at, p.full_name AS sent_by_name
@@ -258,8 +258,11 @@ export async function loadReportSyncTarget(id: string) {
     id: row.id,
     fcpJobId: row.fcp_job_id,
     finalizedPdfPath: row.finalized_pdf_path,
-    completedAt: row.completed_at,
-    sentAt: row.sent_at,
+    completedAt:
+      row.completed_at === null
+        ? null
+        : inspections.completedAt.mapFromDriverValue(row.completed_at),
+    sentAt: row.sent_at === null ? null : inspections.completedAt.mapFromDriverValue(row.sent_at),
     sentByName: row.sent_by_name,
   };
 }

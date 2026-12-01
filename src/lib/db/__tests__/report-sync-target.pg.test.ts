@@ -28,7 +28,9 @@ suite("report sync target query", () => {
     await sent(new Date(completedAt.getTime() - 1000));
     expect((await loadReportSyncTarget(id))?.sentAt).toBeNull();
     await sent(completedAt);
-    expect((await loadReportSyncTarget(id))?.sentByName).toBe("Original sender");
+    const equal = await loadReportSyncTarget(id);
+    expect(equal?.sentByName).toBe("Original sender");
+    expect(equal?.completedAt).toBeInstanceOf(Date);
     await sent(new Date(completedAt.getTime() + 1000));
     expect((await loadReportSyncTarget(id))?.sentAt).toBeTruthy();
   });
