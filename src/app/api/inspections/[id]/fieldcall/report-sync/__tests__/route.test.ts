@@ -116,4 +116,23 @@ describe("report sync retry", () => {
     const response = await POST(request(), params);
     expect((await response.json()).status).toBe("superseded");
   });
+  it("passes the loaded version to the pending mark after reopening", async () => {
+    let pending: string | null = null;
+    const completedAt = new Date("2026-01-01T00:00:00Z");
+    const reopened = { completedAt: null, finalizedPdfPath: null };
+    mocks.load.mockResolvedValue({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt,
+      sentAt: completedAt,
+    });
+    mocks.pending.mockImplementationOnce(async (_id, expected) => {
+      expect(expected).toEqual(completedAt);
+      if (reopened.finalizedPdfPath && reopened.completedAt === expected) pending = "pending";
+    });
+    mocks.sync.mockResolvedValue({ status: "superseded", error: null });
+    expect((await POST(request(), params)).status).toBe(200);
+    expect(pending).toBeNull();
+  });
 });

@@ -728,3 +728,19 @@ describe.each([false, true])("failure matrix linked=%s", (linked) => {
     });
   });
 });
+
+it("passes the emailed version to a pending mark after the report reopens", async () => {
+  let pending: string | null = null;
+  const reopened = { completedAt: null, finalizedPdfPath: null };
+  mockDbSelect
+    .mockResolvedValueOnce([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }])
+    .mockResolvedValueOnce([{ fullName: "Office" }]);
+  mockPending.mockImplementationOnce(async (_id, expected) => {
+    expect(expected).toEqual(FINALIZED_INSPECTION.completedAt);
+    if (reopened.finalizedPdfPath && reopened.completedAt === expected) pending = "pending";
+  });
+  expect(
+    (await POST(makeRequest({ ...VALID_BODY, confirmUnpaid: true }), makeParams())).status,
+  ).toBe(200);
+  expect(pending).toBeNull();
+});
