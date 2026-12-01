@@ -142,12 +142,16 @@ try {
   // 3. triggers
   const trg = await client`
     SELECT tgname, tgenabled FROM pg_trigger
-    WHERE NOT tgisinternal AND tgname IN ('trg_protect_inspection_server_columns','trg_protect_inspection_media_source_ref')`;
-  for (const name of ["trg_protect_inspection_server_columns", "trg_protect_inspection_media_source_ref"]) {
+    WHERE NOT tgisinternal AND tgname IN ('trg_protect_inspection_server_columns','trg_protect_inspection_media_source_ref','trg_protect_profile_email')`;
+  for (const name of [
+    "trg_protect_inspection_server_columns",
+    "trg_protect_inspection_media_source_ref",
+    "trg_protect_profile_email",
+  ]) {
     const r = trg.find((x) => x.tgname === name);
     if (!r || r.tgenabled !== "O") fail(`trigger ${name} missing or not enabled`, r);
   }
-  console.log("  ✓ 2 triggers enabled");
+  console.log("  ✓ 3 triggers enabled");
 
   // 4. constraints
   const cons = await client`

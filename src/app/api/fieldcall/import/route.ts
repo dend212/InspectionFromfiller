@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { getFieldcallPayload } from "@/lib/fieldcall/client";
 import { getFieldcallConfig } from "@/lib/fieldcall/config";
+import { FIELDCALL_ERROR_TEXT } from "@/lib/fieldcall/error-copy";
 import { FieldcallError } from "@/lib/fieldcall/errors";
 import { UUID_RE } from "@/lib/fieldcall/ids";
 import {
@@ -21,7 +22,7 @@ import {
   createPhotoCopyDeps,
   type PhotoCopyResult,
 } from "@/lib/fieldcall/photos";
-import { requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
+import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,
   fieldcallErrorResponse,
@@ -96,6 +97,12 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
   const { user, role } = auth;
 
+  // A field tech is matched to jobs by the email Supabase Auth verified for this session
+  const sessionEmail = verifiedSessionEmail(user);
+  if (role === "field_tech" && !sessionEmail) {
+    return errorResponse(403, "no_confirmed_email", FIELDCALL_ERROR_TEXT.no_confirmed_email);
+  }
+
   const raw: unknown = await request.json().catch(() => null);
   const parsed = importBodySchema.safeParse(raw);
   if (!parsed.success) {
@@ -158,7 +165,7 @@ export async function POST(request: Request) {
     jobNumber = header.job.number;
 
     // 4. A field tech may only import a job they were on
-    if (role === "field_tech" && !isOnJob(profile?.email ?? null, header.techs)) {
+    if (role === "field_tech" && !isOnJob(sessionEmail, header.techs)) {
       return errorResponse(403, "not_on_job", "You weren't on this job in FieldCall.");
     }
 

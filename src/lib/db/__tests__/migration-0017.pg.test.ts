@@ -497,6 +497,85 @@ describePg("migration 0017 (real Postgres)", () => {
     }, 60_000);
   });
 
+  describe("profiles.email cannot be changed from a browser session", () => {
+    it("authenticated may not change their own email (42501) and the row is unchanged", async () => {
+      const code = await sqlstate(() =>
+        asAuthenticated(
+          sql,
+          techClaims,
+          (tx) => tx`UPDATE profiles SET email = 'admin@example.test' WHERE id = ${TECH}`,
+        ),
+      );
+      expect(code).toBe("42501");
+      const [row] = await sql`SELECT email FROM profiles WHERE id = ${TECH}`;
+      expect(row.email).toBe("tech@example.test");
+    });
+
+    it("an email change mixed into a wider UPDATE is refused as a whole", async () => {
+      const code = await sqlstate(() =>
+        asAuthenticated(
+          sql,
+          techClaims,
+          (tx) =>
+            tx`UPDATE profiles SET full_name = 'Renamed', email = 'other@example.test' WHERE id = ${TECH}`,
+        ),
+      );
+      expect(code).toBe("42501");
+      const [row] = await sql`SELECT full_name FROM profiles WHERE id = ${TECH}`;
+      expect(row.full_name).toBe("Test Tech");
+    });
+
+    it("authenticated may still change other columns and re-save the same email", async () => {
+      const rows = await asAuthenticated(
+        sql,
+        techClaims,
+        (tx) =>
+          tx`UPDATE profiles SET full_name = 'Test Tech', phone = '555-0100', email = 'tech@example.test' WHERE id = ${TECH} RETURNING id`,
+      );
+      expect(rows).toHaveLength(1);
+      await sql`UPDATE profiles SET phone = NULL WHERE id = ${TECH}`;
+    });
+
+    it("anon is refused too when it reaches the row (write grant restored for the test)", async () => {
+      await sql.unsafe("GRANT SELECT, UPDATE ON public.profiles TO anon");
+      await sql.unsafe(
+        "CREATE POLICY tmp_anon_profiles ON public.profiles FOR ALL TO anon USING (true)",
+      );
+      try {
+        const code = await sqlstate(() =>
+          asAnon(sql, (tx) => tx`UPDATE profiles SET email = 'x@example.test' WHERE id = ${TECH}`),
+        );
+        expect(code).toBe("42501");
+      } finally {
+        await sql.unsafe("DROP POLICY tmp_anon_profiles ON public.profiles");
+        await sql.unsafe("REVOKE SELECT, UPDATE ON public.profiles FROM anon");
+      }
+    });
+
+    it("the table owner (server code over the pooler) and the service role may change it", async () => {
+      await sql`UPDATE profiles SET email = 'tech2@example.test' WHERE id = ${TECH}`;
+      await sql.begin(async (tx) => {
+        const q = tx as unknown as postgres.Sql;
+        await q`SET LOCAL ROLE service_role`;
+        await q`UPDATE profiles SET email = 'tech@example.test' WHERE id = ${TECH}`;
+      });
+      const [row] = await sql`SELECT email FROM profiles WHERE id = ${TECH}`;
+      expect(row.email).toBe("tech@example.test");
+    });
+
+    it("the trigger is enabled and the apply script knows it", async () => {
+      const [t] =
+        await sql`SELECT tgenabled FROM pg_trigger WHERE NOT tgisinternal AND tgname = 'trg_protect_profile_email'`;
+      expect(t?.tgenabled).toBe("O");
+      expect(
+        readFileSync(
+          path.join(process.cwd(), "scripts/apply-fieldcall-import-migration.mjs"),
+          "utf8",
+        ),
+      ).toContain("trg_protect_profile_email");
+    });
+  });
+
   it("both triggers are enabled", async () => {
     const rows =
       await sql`SELECT tgname, tgenabled FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'trg_protect_inspection%'`;

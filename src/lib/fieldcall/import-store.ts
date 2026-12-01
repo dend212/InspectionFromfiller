@@ -65,11 +65,10 @@ export async function insertFieldcallInspection(
   return row.id;
 }
 
-export async function loadProfile(
-  userId: string,
-): Promise<{ fullName: string; email: string } | null> {
+/** Name only. The profile email is editable by its owner, so nothing here may read it for matching */
+export async function loadProfile(userId: string): Promise<{ fullName: string } | null> {
   const [profile] = await db
-    .select({ fullName: profiles.fullName, email: profiles.email })
+    .select({ fullName: profiles.fullName })
     .from(profiles)
     .where(eq(profiles.id, userId))
     .limit(1);

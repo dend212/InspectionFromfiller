@@ -96,6 +96,7 @@ export type FieldcallRouteErrorCode =
   | "invalid_request"
   | "already_imported"
   | "not_on_job"
+  | "no_confirmed_email"
   | "inspector_required"
   | "inspector_invalid"
   | "rate_limited"

@@ -3,7 +3,8 @@
 --   A. inspections: fcp_job_id (unique), fcp_job_number, fcp_import_issues;
 --      inspection_media: source_ref (unique per inspection, non-partial: used as the
 --      ON CONFLICT arbiter); triggers that stop anon/authenticated (PostgREST) from
---      setting or changing server-managed columns.
+--      setting or changing server-managed columns, and from changing profiles.email
+--      (FieldCall "jobs I was on" no longer trusts it, but nothing in the app lets a browser write it).
 --   B. storage.objects policies for the inspection-media bucket: every policy now
 --      requires an app role claim, and browser writes may not touch reports/%.
 --   C. REVOKE INSERT, UPDATE, DELETE on inspections and inspection_media from anon and authenticated:
@@ -86,6 +87,21 @@ DROP TRIGGER IF EXISTS trg_protect_inspection_media_source_ref ON public.inspect
 CREATE TRIGGER trg_protect_inspection_media_source_ref BEFORE INSERT OR UPDATE ON public.inspection_media
   FOR EACH ROW EXECUTE FUNCTION public.protect_inspection_media_source_ref();
 
+-- profiles.email: the "Users update own profile" policy lets a signed-in user write their own row through
+-- PostgREST. No app code does (profile writes are Drizzle as the table owner, user create/delete use the
+-- service role), so a browser session may not change the email. Other columns stay writable.
+CREATE OR REPLACE FUNCTION public.protect_profile_email() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') AND NEW.email IS DISTINCT FROM OLD.email THEN
+    RAISE EXCEPTION 'server-managed column' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_protect_profile_email ON public.profiles;
+CREATE TRIGGER trg_protect_profile_email BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_profile_email();
+
 -- @@SECTION B: storage policies
 SET LOCAL lock_timeout = '5s';
 
@@ -127,6 +143,7 @@ REVOKE INSERT, UPDATE, DELETE ON public.inspections, public.inspection_media FRO
 -- ROLLBACK NOTE (owner-approved only, and only after the phase D code is reverted).
 -- Not runnable as written: every line is commented out on purpose.
 -- =============================================================================
+-- DROP TRIGGER IF EXISTS trg_protect_profile_email ON public.profiles;  DROP FUNCTION IF EXISTS public.protect_profile_email();
 -- DROP TRIGGER IF EXISTS trg_protect_inspection_media_source_ref ON public.inspection_media;
 -- DROP FUNCTION IF EXISTS public.protect_inspection_media_source_ref();
 -- DROP TRIGGER IF EXISTS trg_protect_inspection_server_columns ON public.inspections;

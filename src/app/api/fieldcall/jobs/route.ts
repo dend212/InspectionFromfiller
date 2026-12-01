@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import { listFieldcallJobs } from "@/lib/fieldcall/client";
 import { getFieldcallConfig } from "@/lib/fieldcall/config";
+import { FIELDCALL_ERROR_TEXT } from "@/lib/fieldcall/error-copy";
 import { FieldcallError } from "@/lib/fieldcall/errors";
 import {
   type FcpLinkedRow,
   findInspectionsByFcpJobIds,
   loadInspectorCandidates,
-  loadProfile,
 } from "@/lib/fieldcall/import-store";
 import { isOnJob, shortNames } from "@/lib/fieldcall/inspector";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
-import { requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
+import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,
   fieldcallErrorResponse,
@@ -61,6 +61,12 @@ export async function GET() {
   if (!auth.ok) return auth.response;
   const { user, role } = auth;
 
+  // A field tech is matched to jobs by the email Supabase Auth verified for this session
+  const sessionEmail = verifiedSessionEmail(user);
+  if (role === "field_tech" && !sessionEmail) {
+    return errorResponse(403, "no_confirmed_email", FIELDCALL_ERROR_TEXT.no_confirmed_email);
+  }
+
   const token = takeToken(`fieldcall-list:${user.id}`, { max: 10, windowMs: 60_000 });
   if (!token.ok) {
     return errorResponse(429, "rate_limited", "Too many refreshes. Wait a minute.", {
@@ -81,18 +87,8 @@ export async function GET() {
   const { list, keyExpiresAt } = fetched;
   const defaultInspectorId = getFieldcallConfig()?.defaultInspectorId ?? null;
 
-  let profile: Awaited<ReturnType<typeof loadProfile>>;
-  try {
-    profile = await loadProfile(user.id);
-  } catch (err) {
-    logDbError("jobs_profile_lookup", err, {}, "fieldcall-import");
-    return internalErrorResponse();
-  }
-
   // A field tech's rows are cut down BEFORE anything else is looked up for them
-  const jobs = list.jobs.filter(
-    (job) => role !== "field_tech" || isOnJob(profile?.email ?? null, job.techs),
-  );
+  const jobs = list.jobs.filter((job) => role !== "field_tech" || isOnJob(sessionEmail, job.techs));
 
   const matchLookup = findPossibleDuplicatesBatch(
     jobs.map((job) => ({
@@ -145,7 +141,7 @@ export async function GET() {
         : {}),
       existing: existingFor(job.jobId, links, user.id, role),
       ...(found && found.matches.length + found.hiddenCount > 0 ? { possibleMatches: found } : {}),
-      meIsOnJob: isOnJob(profile?.email ?? null, job.techs),
+      meIsOnJob: isOnJob(sessionEmail, job.techs),
     };
   });
 

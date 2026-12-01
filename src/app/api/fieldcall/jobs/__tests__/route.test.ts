@@ -30,7 +30,11 @@ vi.mock("@/lib/fieldcall/import-store", () => ({
 
 import { GET, maxDuration } from "../route";
 
-const USER = { id: "user-1" };
+const USER = {
+  id: "user-1",
+  email: "  Mike@Example.TEST ",
+  email_confirmed_at: "2026-01-01T00:00:00.000Z",
+};
 const DEFAULT = "33333333-3333-4333-8333-333333333333";
 const OTHER_JOB = "9a6ce4db-2fbc-4607-8cb6-69030e616d6b";
 const PII = [
@@ -105,6 +109,40 @@ describe("GET /api/fieldcall/jobs: access", () => {
   it("maxDuration is 30 and the answer is never cached", async () => {
     expect(maxDuration).toBe(30);
     expect((await call()).headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("field_tech: who counts as on the job", () => {
+  it("the session email decides, not the profile row: a profile edited to a colleague's address sees nothing of theirs", async () => {
+    m.getUser.mockResolvedValue({ data: { user: { ...USER, email: "someone@example.test" } } });
+    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: "anna@example.test" });
+    const body = await (await call()).json();
+    expect(body.jobs).toEqual([]);
+    expect(JSON.stringify(body)).not.toContain(OTHER_JOB);
+  });
+  it("a wrong profile email does not hide the tech's own jobs", async () => {
+    m.profile.mockResolvedValue({ fullName: "Mike Ruiz", email: "nobody@example.test" });
+    const body = await (await call()).json();
+    expect(body.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([JOB_ID]);
+  });
+  it.each([
+    ["no email", { ...USER, email: undefined }],
+    ["an unconfirmed email", { ...USER, email_confirmed_at: null }],
+  ])("a session with %s: 403 no_confirmed_email and FieldCall is not even called", async (_n, user) => {
+    m.getUser.mockResolvedValue({ data: { user } });
+    const res = await call();
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("no_confirmed_email");
+    expect(body.error).toBe(
+      "Your sign-in has no confirmed email, so FieldCall jobs can't be matched to you. Ask an admin.",
+    );
+    expect(m.list).not.toHaveBeenCalled();
+  });
+  it("office staff without an email on the session still get the list", async () => {
+    m.getUserRole.mockResolvedValue("office_staff");
+    m.getUser.mockResolvedValue({ data: { user: { id: "u2" } } });
+    expect((await call()).status).toBe(200);
   });
 });
 
@@ -323,7 +361,7 @@ describe("rate limit", () => {
   });
   it("is per user", async () => {
     for (let i = 0; i < 10; i++) await call();
-    m.getUser.mockResolvedValue({ data: { user: { id: "user-2" } } });
+    m.getUser.mockResolvedValue({ data: { user: { ...USER, id: "user-2" } } });
     expect((await call()).status).toBe(200);
   });
 });

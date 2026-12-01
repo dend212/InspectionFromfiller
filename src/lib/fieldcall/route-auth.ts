@@ -34,3 +34,16 @@ export async function requireFieldcallImporter(): Promise<FieldcallImporterAuth>
   }
   return { ok: true, user, role };
 }
+
+/**
+ * The email Supabase Auth has verified for this session (server-side getUser(), never the profiles
+ * row, which a signed-in user can edit). Lower-cased and trimmed; null when there is none or it was
+ * never confirmed.
+ */
+export function verifiedSessionEmail(
+  user: Pick<User, "email" | "email_confirmed_at">,
+): string | null {
+  if (!user.email_confirmed_at) return null;
+  const email = (user.email ?? "").trim().toLowerCase();
+  return email || null;
+}
