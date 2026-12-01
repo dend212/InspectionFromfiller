@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("../config", () => ({
+  getFieldcallConfig: () => ({ base: "https://fcp.example", key: "test-key" }),
+}));
+
+import { getFieldcallReportStatus, isRetryableFieldcallError, putFieldcallReport } from "../client";
+
+const id = "11111111-1111-4111-8111-111111111111";
+const body = {
+  inspectionId: id,
+  sentByName: "Office",
+  pdf: {
+    url: "https://example.test/path",
+    sha256: "a".repeat(64),
+    sizeBytes: 10,
+    filename: "report.pdf",
+  },
+};
+describe("report client", () => {
+  beforeEach(() => vi.restoreAllMocks());
+  it("gets status on the report route and rejects invalid ids", async () => {
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          needsReport: true,
+          holdUntilPaid: true,
+          payment: "clear",
+          balanceCents: 0,
+          sentAt: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    await getFieldcallReportStatus(id);
+    expect(fetcher.mock.calls[0][0]).toBe(
+      `https://fcp.example/api/integrations/iff/v1/adeq-jobs/${id}/report`,
+    );
+    await expect(getFieldcallReportStatus("bad")).rejects.toMatchObject({ code: "not_found" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("sends one PUT and returns a safe mapped error", async () => {
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ error: "hash_mismatch" }), { status: 422 }));
+    const error = await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch((e) => e);
+    expect(error).toMatchObject({ code: "rejected", status: 422, fcpCode: "hash_mismatch" });
+    expect(isRetryableFieldcallError(error)).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify(body) });
+  });
+});

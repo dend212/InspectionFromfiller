@@ -1,13 +1,19 @@
 import "server-only";
 import { type FieldcallConfig, getFieldcallConfig } from "./config";
+import { REPORT_PATH_TEMPLATE } from "./contract";
 import { effectiveSince } from "./dates";
 import { FCP_ERROR_CODES, FieldcallError } from "./errors";
 import { isUuid } from "./ids";
 import {
   type FcpList,
+  type FcpReportPutBody,
+  type FcpReportPutResult,
+  type FcpReportStatus,
   type FieldcallPayloadResult,
   parseFieldcallList,
   parseFieldcallPayload,
+  parseFieldcallReportPut,
+  parseFieldcallReportStatus,
 } from "./schema";
 
 /**
@@ -34,7 +40,9 @@ export interface FieldcallRaw {
   keyExpiresAt: string | null;
 }
 
-type Target = { kind: "list"; since: string; limit: number } | { kind: "payload"; jobId: string };
+type Target =
+  | { kind: "list"; since: string; limit: number }
+  | { kind: "payload" | "report"; jobId: string };
 
 function combineSignals(
   signals: Array<AbortSignal | undefined>,
@@ -175,14 +183,17 @@ async function attemptOnce(
   key: string,
   signal: AbortSignal,
   label: string,
+  init: { method: "GET" | "PUT"; body?: string } = { method: "GET" },
 ): Promise<Attempt> {
   let res: Response;
   try {
     res = await fetch(url, {
-      method: "GET",
+      method: init.method,
+      body: init.body,
       headers: {
         Authorization: `Bearer ${key}`,
         Accept: "application/json",
+        ...(init.method === "PUT" ? { "Content-Type": "application/json" } : {}),
         "User-Agent": FIELDCALL_USER_AGENT,
       },
       redirect: "error",
@@ -223,18 +234,24 @@ async function attemptOnce(
   }
   if (res.status >= 500) return { kind: "transient", status: res.status };
 
-  const known: Record<number, "auth_failed" | "not_found" | "not_ready" | "bad_response"> = {
+  const known: Record<
+    number,
+    "auth_failed" | "not_found" | "not_ready" | "bad_response" | "rejected"
+  > = {
     400: "bad_response",
     401: "auth_failed",
     403: "auth_failed",
     404: "not_found",
     409: "not_ready",
+    422: "rejected",
   };
   const code = known[res.status];
+  let fcpCode = "-";
   if (res.status >= 400 && res.status < 500) {
-    console.warn(`[fieldcall] ${label} → ${res.status} code=${await knownErrorCode(res, signal)}`);
+    fcpCode = await knownErrorCode(res, signal);
+    console.warn(`[fieldcall] ${label} → ${res.status} code=${fcpCode}`);
   }
-  throw new FieldcallError(code ?? "unavailable", res.status);
+  throw new FieldcallError(code ?? "unavailable", res.status, undefined, fcpCode);
 }
 
 /**
@@ -244,7 +261,7 @@ async function attemptOnce(
  */
 export async function fieldcallGet(
   target: Target,
-  opts: { signal?: AbortSignal; config?: FieldcallConfig } = {},
+  opts: { signal?: AbortSignal; config?: FieldcallConfig; deadlineMs?: number } = {},
 ): Promise<FieldcallRaw> {
   const config = opts.config ?? getFieldcallConfig();
   if (!config) throw new FieldcallError("not_configured");
@@ -257,12 +274,12 @@ export async function fieldcallGet(
     label = `GET ${LIST_PATH}`;
   } else {
     if (!isUuid(target.jobId)) throw new FieldcallError("not_found");
-    url = `${config.base}${LIST_PATH}/${target.jobId}`;
-    label = `GET ${PAYLOAD_PATH_TEMPLATE}`;
+    url = `${config.base}${LIST_PATH}/${target.jobId}${target.kind === "report" ? "/report" : ""}`;
+    label = `GET ${target.kind === "report" ? REPORT_PATH_TEMPLATE : PAYLOAD_PATH_TEMPLATE}`;
   }
 
   // One clock for the whole call (attempts, waits and body reads); the caller's signal is folded in
-  const overall = combineSignals([opts.signal], FIELDCALL_OVERALL_DEADLINE_MS);
+  const overall = combineSignals([opts.signal], opts.deadlineMs ?? FIELDCALL_OVERALL_DEADLINE_MS);
   try {
     return await runWithRetries(url, label, config.key, overall.signal);
   } finally {
@@ -358,3 +375,41 @@ export async function getFieldcallPayload(
     throw err;
   }
 }
+
+export async function getFieldcallReportStatus(
+  jobId: string,
+  opts: { signal?: AbortSignal } = {},
+): Promise<FcpReportStatus> {
+  const raw = await fieldcallGet({ kind: "report", jobId }, { ...opts, deadlineMs: 5_000 });
+  return parseFieldcallReportStatus(raw.data);
+}
+export async function putFieldcallReport(
+  jobId: string,
+  body: FcpReportPutBody,
+  opts: { timeoutMs: number; signal?: AbortSignal },
+): Promise<FcpReportPutResult> {
+  const config = getFieldcallConfig();
+  if (!config) throw new FieldcallError("not_configured");
+  if (!isUuid(jobId)) throw new FieldcallError("not_found");
+  const json = JSON.stringify(body);
+  if (Buffer.byteLength(json) > 16_384) throw new FieldcallError("bad_response");
+  const signal = combineSignals([opts.signal], opts.timeoutMs);
+  try {
+    const result = await attemptOnce(
+      `${config.base}${LIST_PATH}/${jobId}/report`,
+      config.key,
+      signal.signal,
+      `PUT ${REPORT_PATH_TEMPLATE}`,
+      { method: "PUT", body: json },
+    );
+    if (result.kind === "ok") return parseFieldcallReportPut(result.data);
+    if (result.kind === "rate_limited") throw new FieldcallError("rate_limited", result.status);
+    if (result.kind === "too_big") throw new FieldcallError("bad_response", 200);
+    throw new FieldcallError(result.badBody ? "bad_response" : "unavailable", result.status);
+  } finally {
+    signal.dispose();
+  }
+}
+export const isRetryableFieldcallError = (e: unknown): boolean =>
+  e instanceof FieldcallError &&
+  (e.code === "unavailable" || e.code === "rate_limited" || (e.status ?? 0) >= 500);
