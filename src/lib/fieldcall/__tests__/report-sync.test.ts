@@ -314,4 +314,20 @@ describe("report sync", () => {
     );
     expect(deps.put.mock.calls[1][1].pdf.sha256).not.toBe(deps.put.mock.calls[0][1].pdf.sha256);
   });
+  it("sends only to the linked FieldCall job", async () => {
+    const deps = setup();
+    const linkedJob = "22222222-2222-4222-8222-222222222222";
+    deps.load.mockResolvedValue({ ...row, fcpJobId: linkedJob });
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: completedAt,
+        deadline: 100000,
+      },
+      deps,
+    );
+    expect(deps.put.mock.calls[0][0]).toBe(linkedJob);
+    expect(deps.put.mock.calls[0][1].inspectionId).toBe(id);
+  });
 });
