@@ -108,6 +108,8 @@ export type FieldcallRouteErrorCode =
   | "inspector_invalid"
   | "rate_limited"
   | "not_linked"
+  | "no_pdf"
+  | "not_sent"
   | "not_draft"
   | "internal";
 

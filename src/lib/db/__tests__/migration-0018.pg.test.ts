@@ -43,8 +43,9 @@ suite("migration 0018", () => {
       ).rejects.toMatchObject({ code: "23514" });
       await expect(
         sql.begin(async (tx) => {
-          await tx`SET LOCAL ROLE authenticated`;
-          await tx`UPDATE inspections SET fcp_report_sync_status = 'done' WHERE id = ${inspection}`;
+          const q = tx as unknown as postgres.Sql;
+          await q`SET LOCAL ROLE authenticated`;
+          await q`UPDATE inspections SET fcp_report_sync_status = 'done' WHERE id = ${inspection}`;
         }),
       ).rejects.toMatchObject({ code: "42501" });
     } finally {
@@ -57,9 +58,10 @@ suite("migration 0018", () => {
     try {
       for (const role of ["field_tech", "office_staff", "admin", ""]) {
         const rows = await sql.begin(async (tx) => {
-          await tx`SET LOCAL ROLE authenticated`;
-          await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ user_role: role })}, true)`;
-          return tx`SELECT name FROM storage.objects WHERE name IN ('reports/test/report.pdf', 'reports/jobs/test/report.pdf', 'f18test/photo.jpg')`;
+          const q = tx as unknown as postgres.Sql;
+          await q`SET LOCAL ROLE authenticated`;
+          await q`SELECT set_config('request.jwt.claims', ${JSON.stringify({ user_role: role })}, true)`;
+          return q`SELECT name FROM storage.objects WHERE name IN ('reports/test/report.pdf', 'reports/jobs/test/report.pdf', 'f18test/photo.jpg')`;
         });
         expect(rows.map((row) => row.name)).toEqual(role ? ["f18test/photo.jpg"] : []);
       }
