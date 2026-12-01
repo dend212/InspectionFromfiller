@@ -1,14 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { EDITED_DOT_CLASS, SOURCE_META, VERIFIED_DOT_CLASS } from "@/lib/prefill/sources";
 import {
   emptyStages,
   MAX_PREFILL_RUNS_PER_HOUR,
   PREFILL_FILL_THRESHOLD,
+  type PrefillSource,
+  type PrefillTrigger,
 } from "@/lib/prefill/types";
 
 describe("SOURCE_META", () => {
   it("has a label, dot colour and accent for every source", () => {
-    for (const source of ["assessor", "permit", "listing", "scan", "workiz"] as const) {
+    for (const source of [
+      "assessor",
+      "permit",
+      "listing",
+      "scan",
+      "workiz",
+      "fieldcall",
+    ] as const) {
       expect(SOURCE_META[source].label).toBeTruthy();
       expect(SOURCE_META[source].dotClass).toMatch(/^bg-/);
       expect(SOURCE_META[source].accentClass).toContain("border-");
@@ -30,6 +39,19 @@ describe("SOURCE_META", () => {
       dotClass: "bg-pink-500",
       accentClass: "border-pink-300 text-pink-900 bg-pink-50",
     });
+  });
+
+  it("has a teal FieldCall source", () => {
+    expect(SOURCE_META.fieldcall).toEqual({
+      label: "FieldCall",
+      dotClass: "bg-teal-600",
+      accentClass: "border-teal-300 text-teal-900 bg-teal-50",
+    });
+  });
+
+  it("types include fieldcall", () => {
+    expectTypeOf<"fieldcall">().toMatchTypeOf<PrefillSource>();
+    expectTypeOf<"fieldcall_import">().toMatchTypeOf<PrefillTrigger>();
   });
 });
 

@@ -3,9 +3,10 @@ import type { PermitDocumentKind } from "@/lib/ai/permit-extraction-schema";
 /**
  * Where a prefilled value came from. Colours/labels in ./sources.ts. `workiz` is only ever
  * written by POST /api/workiz/import (primary address entries + `secondary.*` chips) — it is
- * never a run stage and never enters dedupeProposals.
+ * never a run stage and never enters dedupeProposals. `fieldcall` is only ever written by
+ * POST /api/fieldcall/import (on-site answers, header facts, chips); like `workiz` it is never a run stage.
  */
-export type PrefillSource = "assessor" | "permit" | "listing" | "scan" | "workiz";
+export type PrefillSource = "assessor" | "permit" | "listing" | "scan" | "workiz" | "fieldcall";
 
 /** Lifecycle of a provenance entry for one field */
 export type ProvenanceState = "prefilled" | "suggested" | "edited" | "verified";
@@ -77,7 +78,12 @@ export interface ProposedField {
   authority?: ProposalAuthority;
 }
 
-export type PrefillTrigger = "apn_lookup" | "manual" | "webhook" | "workiz_import";
+export type PrefillTrigger =
+  | "apn_lookup"
+  | "manual"
+  | "webhook"
+  | "workiz_import"
+  | "fieldcall_import";
 export type PrefillRunStatus = "queued" | "running" | "awaiting_selection" | "done" | "failed";
 export type StageStatus = "pending" | "running" | "done" | "not_found" | "error" | "skipped";
 

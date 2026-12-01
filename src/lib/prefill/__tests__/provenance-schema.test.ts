@@ -155,3 +155,47 @@ describe("Workiz entries (Import from Workiz)", () => {
     expect(provenanceEntrySchema.safeParse({ ...WORKIZ, source: "zillow" }).success).toBe(false);
   });
 });
+
+describe("FieldCall entries", () => {
+  const FIELDCALL = {
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: ["present", "not_operational"],
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    evidence: 'Answer: "Present, damaged or not working"',
+    recordId: "fcp-item:7c1e0c2a-1b2c-4d3e-8f90-0a1b2c3d4e5f",
+    sourceUrl: "https://app.example.com/jobs/7c1e0c2a-1b2c-4d3e-8f90-0a1b2c3d4e5f",
+    at: "2026-12-11T17:21:03.000Z",
+  };
+
+  it("accepts source fieldcall", () => {
+    expect(provenanceEntrySchema.safeParse(FIELDCALL).success).toBe(true);
+  });
+
+  it("accepts a fieldcall entry parked as prior under a permit suggestion", () => {
+    const parked = {
+      ...VALID,
+      source: "permit",
+      state: "suggested",
+      value: "1500",
+      prior: FIELDCALL,
+    };
+    expect(provenanceEntrySchema.safeParse(parked).success).toBe(true);
+  });
+
+  it("still accepts workiz and still rejects an unknown source", () => {
+    expect(
+      provenanceEntrySchema.safeParse({ ...FIELDCALL, source: "workiz", recordId: undefined })
+        .success,
+    ).toBe(true);
+    expect(provenanceEntrySchema.safeParse({ ...FIELDCALL, source: "fcp" }).success).toBe(false);
+  });
+
+  it('recordId "fcp-item:<uuid>" fits the 64-char cap', () => {
+    expect(FIELDCALL.recordId.length).toBe(45);
+    expect(FIELDCALL.recordId.length).toBeLessThanOrEqual(64);
+    expect(provenanceEntrySchema.safeParse(FIELDCALL).success).toBe(true);
+  });
+});
