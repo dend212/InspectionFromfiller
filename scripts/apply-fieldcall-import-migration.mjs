@@ -6,21 +6,32 @@
 // Remote (orchestrator only, reviewed commit, off-peak, BEFORE pushing the phase D code):
 //   node --env-file=.env.local scripts/apply-fieldcall-import-migration.mjs --remote
 //
-// The file has two sections split on the marker line below; each runs in its own transaction, so a
-// storage-permission failure in section B cannot roll back section A. Every statement is idempotent.
-// This script never prints the connection string, user or password.
+// The file has three sections split on the marker lines below; each runs in its own transaction, so a
+// failure in B or C cannot roll back the sections before it. Every statement is idempotent.
+// Connection: DATABASE_URL (the pooler) is preferred; DIRECT_URL is used only with --direct (or when
+// DATABASE_URL is unset). --check-only runs the verification without applying anything.
+// Exit codes: 0 ok, 1 error, 2 a check failed, 3 target not local without --remote,
+// 4 section B or C failed to apply, 5 browser roles still hold a write privilege (or lost SELECT).
+// This script never prints the connection string, user or password, only the hostname.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 
-const MARKER = "-- @@SECTION B: storage policies";
+const MARKER_B = "-- @@SECTION B: storage policies";
+const MARKER_C = "-- @@SECTION C: browser write privileges";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.join(__dirname, "../src/lib/db/migrations/0017_fieldcall_import.sql");
 
 // .trim(): a pulled .env.local can carry a trailing escaped newline that `--env-file` expands
-const connectionString = (process.env.DIRECT_URL || process.env.DATABASE_URL)?.trim();
+const useDirect = process.argv.includes("--direct");
+const checkOnly = process.argv.includes("--check-only");
+const connectionString = (
+  useDirect
+    ? process.env.DIRECT_URL || process.env.DATABASE_URL
+    : process.env.DATABASE_URL || process.env.DIRECT_URL
+)?.trim();
 if (!connectionString) {
   console.error("Missing DATABASE_URL (or DIRECT_URL)");
   process.exit(1);
@@ -41,13 +52,22 @@ if (!isLocal && !process.argv.includes("--remote")) {
 console.log(isLocal ? "target: local" : `target: remote host ${hostname}`);
 
 const file = await readFile(migrationPath, "utf8");
-const markerAt = file.indexOf(MARKER);
-if (markerAt < 0 || file.indexOf(MARKER, markerAt + 1) >= 0) {
-  console.error("Migration file must contain the section marker exactly once");
+const once = (m) => {
+  const at = file.indexOf(m);
+  if (at < 0 || file.indexOf(m, at + 1) >= 0) {
+    console.error("Migration file must contain each section marker exactly once");
+    process.exit(1);
+  }
+  return at;
+};
+const [atB, atC] = [once(MARKER_B), once(MARKER_C)];
+if (atB > atC) {
+  console.error("Migration sections are out of order");
   process.exit(1);
 }
-const sectionA = file.slice(0, markerAt);
-const sectionB = file.slice(markerAt);
+const sectionA = file.slice(0, atB);
+const sectionB = file.slice(atB, atC);
+const sectionC = file.slice(atC);
 
 const client = postgres(connectionString, { prepare: false, max: 1, onnotice: () => {} });
 
@@ -57,18 +77,27 @@ const fail = (message, detail) => {
 };
 
 try {
-  console.log("Applying 0017 section A (tables and triggers) …");
-  await client.begin((tx) => tx.unsafe(sectionA));
-  console.log("  section A applied");
+  if (checkOnly) {
+    console.log("--check-only: nothing is applied, only verified");
+  } else {
+    console.log("Applying 0017 section A (tables and triggers) …");
+    await client.begin((tx) => tx.unsafe(sectionA));
+    console.log("  section A applied");
 
-  try {
-    console.log("Applying 0017 section B (storage policies) …");
-    await client.begin((tx) => tx.unsafe(sectionB));
-    console.log("  section B applied");
-  } catch (err) {
-    console.error(`Section B FAILED (SQLSTATE ${err?.code ?? "unknown"}): ${err?.message ?? "no message"}`);
-    console.error("Section A IS applied and is safe on its own. Fix the cause and re-run (idempotent).");
-    process.exit(4);
+    for (const [label, sql] of [
+      ["B (storage policies)", sectionB],
+      ["C (browser write privileges)", sectionC],
+    ]) {
+      try {
+        console.log(`Applying 0017 section ${label} …`);
+        await client.begin((tx) => tx.unsafe(sql));
+        console.log(`  section ${label[0]} applied`);
+      } catch (err) {
+        console.error(`Section ${label[0]} FAILED (SQLSTATE ${err?.code ?? "unknown"}): ${err?.message ?? "no message"}`);
+        console.error("The sections before it ARE applied and are safe on their own. Fix the cause and re-run (idempotent).");
+        process.exit(4);
+      }
+    }
   }
 
   // 1. columns
@@ -142,7 +171,25 @@ try {
   if (!String(pol("delete").qual).includes("reports/%")) fail("delete policy does not exclude reports/%");
   console.log("  ✓ 4 storage policies (user_role required, reports/% excluded on writes)");
 
-  // 6. nothing linked yet
+  // 6. browser roles: no write privilege, SELECT untouched
+  const privRows = await client`
+    SELECT r.rolname, t.tbl, p.priv, has_table_privilege(r.rolname, t.tbl, p.priv) AS has
+    FROM (VALUES ('anon'), ('authenticated')) AS r(rolname)
+    CROSS JOIN (VALUES ('public.inspections'), ('public.inspection_media')) AS t(tbl)
+    CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), ('SELECT')) AS p(priv)`;
+  const stillWritable = privRows.filter((r) => r.priv !== "SELECT" && r.has).map((r) => `${r.rolname} ${r.priv} ${r.tbl}`);
+  if (stillWritable.length > 0) {
+    console.error("FAIL: browser roles still hold write privileges:", stillWritable.join("; "));
+    process.exit(5);
+  }
+  const lostSelect = privRows.filter((r) => r.priv === "SELECT" && !r.has).map((r) => `${r.rolname} ${r.tbl}`);
+  if (lostSelect.length > 0) {
+    console.error("FAIL: browser roles lost SELECT (the migration must not touch it):", lostSelect.join("; "));
+    process.exit(5);
+  }
+  console.log("  ✓ write privileges removed from anon and authenticated on both tables; SELECT untouched");
+
+  // 7. nothing linked yet
   const [{ linked }] = await client`SELECT count(*)::int AS linked FROM public.inspections WHERE fcp_job_id IS NOT NULL`;
   console.log(`  inspections with fcp_job_id set: ${linked} (expected 0 on first apply)`);
 

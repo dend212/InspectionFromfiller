@@ -6,12 +6,17 @@
 --      setting or changing server-managed columns.
 --   B. storage.objects policies for the inspection-media bucket: every policy now
 --      requires an app role claim, and browser writes may not touch reports/%.
+--   C. REVOKE INSERT, UPDATE, DELETE on inspections and inspection_media from anon and authenticated:
+--      every app write goes through Drizzle as the table owner, never through PostgREST. SELECT is untouched.
 -- APPLY TO THE REMOTE BEFORE PUSHING THE PHASE D CODE (push main = prod):
 --   node --env-file=.env.local scripts/apply-fieldcall-import-migration.mjs --remote
--- Idempotent. Section B runs in its own transaction; if it fails, A stays applied (safe).
+-- Idempotent. B and C each run in their own transaction; if one fails, the earlier ones stay applied (safe).
+-- Each section starts with a 5 s lock timeout so it gives up instead of queueing behind a long query.
 -- =============================================================================
 
 -- @@SECTION A: tables and triggers
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public.inspections
   ADD COLUMN IF NOT EXISTS fcp_job_id uuid,
   ADD COLUMN IF NOT EXISTS fcp_job_number text,
@@ -82,6 +87,8 @@ CREATE TRIGGER trg_protect_inspection_media_source_ref BEFORE INSERT OR UPDATE O
   FOR EACH ROW EXECUTE FUNCTION public.protect_inspection_media_source_ref();
 
 -- @@SECTION B: storage policies
+SET LOCAL lock_timeout = '5s';
+
 -- Report PDFs (reports/%) are written only by the service role (finalize: src/lib/storage/pdf-storage.ts:29-34,
 -- jobs: src/lib/jobs/finalize.ts:134-135). Browser uploads (photo signed-upload URLs bypass RLS; TUS video uploads
 -- use the user's JWT) never write under reports/. Every policy now also requires an app role claim.
@@ -107,6 +114,15 @@ CREATE POLICY "inspection-media: authenticated delete" ON storage.objects FOR DE
   USING (bucket_id = 'inspection-media' AND name NOT LIKE 'reports/%'
          AND (auth.jwt() ->> 'user_role') IN ('admin', 'office_staff', 'field_tech'));
 
+-- @@SECTION C: browser write privileges
+SET LOCAL lock_timeout = '5s';
+
+-- The app never writes these two tables through a user-scoped Supabase client or the REST API (checked by
+-- searching src and scripts); all writes are Drizzle over the pooler as the table owner. The browser roles
+-- therefore get no write privilege at all, so RLS policies and the two triggers above become a second layer.
+-- The table owner (postgres) and service_role are not affected; SELECT stays as the RLS policies allow it.
+REVOKE INSERT, UPDATE, DELETE ON public.inspections, public.inspection_media FROM anon, authenticated;
+
 -- =============================================================================
 -- ROLLBACK NOTE (owner-approved only, and only after the phase D code is reverted).
 -- Not runnable as written: every line is commented out on purpose.
@@ -118,5 +134,6 @@ CREATE POLICY "inspection-media: authenticated delete" ON storage.objects FOR DE
 -- DROP INDEX IF EXISTS public.uq_inspection_media_source_ref;  DROP INDEX IF EXISTS public.uq_inspections_fcp_job_id;
 -- ALTER TABLE public.inspection_media DROP COLUMN IF EXISTS source_ref;
 -- ALTER TABLE public.inspections DROP COLUMN IF EXISTS fcp_import_issues, DROP COLUMN IF EXISTS fcp_job_number, DROP COLUMN IF EXISTS fcp_job_id;
+-- Browser write access (only if some future code needs it): GRANT INSERT, UPDATE, DELETE ON public.inspections, public.inspection_media TO authenticated;
 -- Storage policies: re-run 0010_storage_tus_rls.sql.
 -- Normally none of this is needed: the columns are additive and D0/old code ignores them.

@@ -1,17 +1,20 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type postgres from "postgres";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { asAuthenticated, describePg, pgClient } from "@/test/pg";
+import { spawnSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { asAuthenticated, describePg, PG_URL, pgClient } from "@/test/pg";
 
-const MARKER = "-- @@SECTION B: storage policies";
+const MARKER_B = "-- @@SECTION B: storage policies";
+const MARKER_C = "-- @@SECTION C: browser write privileges";
 const file = readFileSync(
   path.join(process.cwd(), "src/lib/db/migrations/0017_fieldcall_import.sql"),
   "utf8",
 );
-const [sectionA, sectionB] = [
-  file.slice(0, file.indexOf(MARKER)),
-  file.slice(file.indexOf(MARKER)),
+const [sectionA, sectionB, sectionC] = [
+  file.slice(0, file.indexOf(MARKER_B)),
+  file.slice(file.indexOf(MARKER_B), file.indexOf(MARKER_C)),
+  file.slice(file.indexOf(MARKER_C)),
 ];
 
 const ADMIN = "00000000-0000-4000-8000-0000000000a1";
@@ -26,6 +29,23 @@ const adminClaims = { sub: ADMIN, user_role: "admin" };
 async function applyBoth(sql: postgres.Sql) {
   await sql.begin((tx) => tx.unsafe(sectionA));
   await sql.begin((tx) => tx.unsafe(sectionB));
+  await sql.begin((tx) => tx.unsafe(sectionC));
+}
+
+const TABLES = "public.inspections, public.inspection_media";
+/** The two triggers are defence in depth; to test them on their own the browser roles get write grants back. */
+async function grantBrowserWrites(sql: postgres.Sql) {
+  await sql.unsafe(`GRANT INSERT, UPDATE, DELETE ON ${TABLES} TO anon, authenticated`);
+}
+async function revokeBrowserWrites(sql: postgres.Sql) {
+  await sql.begin((tx) => tx.unsafe(sectionC));
+}
+async function asAnon<T>(sql: postgres.Sql, fn: (tx: postgres.Sql) => Promise<T>): Promise<T> {
+  return sql.begin(async (tx) => {
+    const q = tx as unknown as postgres.Sql;
+    await q`SET LOCAL ROLE anon`;
+    return fn(q);
+  }) as Promise<T>;
 }
 
 /** Runs fn and returns the Postgres SQLSTATE it fails with (or null when it succeeds). */
@@ -129,73 +149,113 @@ describePg("migration 0017 (real Postgres)", () => {
     expect(row).toMatchObject({ fcp_job_number: "J1", workiz_job_id: "W1" });
   });
 
-  it("authenticated owner may update form_data on their draft (1 row)", async () => {
-    const rows = await asAuthenticated(
-      sql,
-      techClaims,
-      (tx) =>
-        tx`UPDATE inspections SET form_data = '{"b":2}'::jsonb WHERE id = ${INSP} RETURNING id`,
-    );
-    expect(rows).toHaveLength(1);
-  });
+  describe("triggers on their own (browser write grants temporarily restored)", () => {
+    beforeAll(() => grantBrowserWrites(sql));
+    afterAll(() => revokeBrowserWrites(sql));
 
-  const guarded: Array<[string, string]> = [
-    ["fcp_job_id", `fcp_job_id = '${JOB_1}'`],
-    ["fcp_job_number", "fcp_job_number = 'J999'"],
-    ["fcp_import_issues", "fcp_import_issues = '[]'::jsonb"],
-    ["workiz_job_id", "workiz_job_id = 'W999'"],
-    ["finalized_pdf_path", "finalized_pdf_path = 'reports/x/y.pdf'"],
-    ["customer_email", "customer_email = 'x@example.test'"],
-  ];
-  it.each(guarded)("authenticated owner may not change %s (42501)", async (_name, assignment) => {
-    // fcp_import_issues was set to a non-empty array above, so setting it to [] is a real change
-    const code = await sqlstate(() =>
-      asAuthenticated(sql, techClaims, (tx) =>
-        tx.unsafe(`UPDATE inspections SET ${assignment} WHERE id = '${INSP}'`),
-      ),
-    );
-    expect(code).toBe("42501");
-  });
+    it("authenticated owner may update form_data on their draft (1 row) once writes are granted back", async () => {
+      const rows = await asAuthenticated(
+        sql,
+        techClaims,
+        (tx) =>
+          tx`UPDATE inspections SET form_data = '{"b":2}'::jsonb WHERE id = ${INSP} RETURNING id`,
+      );
+      expect(rows).toHaveLength(1);
+    });
 
-  it("authenticated admin INSERT with fcp_job_id fails 42501; without server columns succeeds", async () => {
-    const id1 = "00000000-0000-4000-8000-0000000000e1";
-    const id2 = "00000000-0000-4000-8000-0000000000e2";
-    expect(
-      await sqlstate(() =>
-        asAuthenticated(
-          sql,
-          adminClaims,
-          (tx) =>
-            tx`INSERT INTO inspections (id, inspector_id, fcp_job_id) VALUES (${id1}, ${ADMIN}, ${JOB_1})`,
+    const guarded: Array<[string, string]> = [
+      ["fcp_job_id", `fcp_job_id = '${JOB_1}'`],
+      ["fcp_job_number", "fcp_job_number = 'J999'"],
+      ["fcp_import_issues", "fcp_import_issues = '[]'::jsonb"],
+      ["workiz_job_id", "workiz_job_id = 'W999'"],
+      ["finalized_pdf_path", "finalized_pdf_path = 'reports/x/y.pdf'"],
+      ["customer_email", "customer_email = 'x@example.test'"],
+    ];
+    it.each(guarded)("authenticated owner may not change %s (42501)", async (_name, assignment) => {
+      // fcp_import_issues was set to a non-empty array above, so setting it to [] is a real change
+      const code = await sqlstate(() =>
+        asAuthenticated(sql, techClaims, (tx) =>
+          tx.unsafe(`UPDATE inspections SET ${assignment} WHERE id = '${INSP}'`),
         ),
-      ),
-    ).toBe("42501");
-    await asAuthenticated(
-      sql,
-      adminClaims,
-      (tx) => tx`INSERT INTO inspections (id, inspector_id) VALUES (${id2}, ${ADMIN})`,
-    );
-    await sql`DELETE FROM inspections WHERE id = ${id2}`;
-  });
+      );
+      expect(code).toBe("42501");
+    });
 
-  it("authenticated INSERT into inspection_media with a source_ref fails 42501; without one succeeds", async () => {
-    expect(
-      await sqlstate(() =>
-        asAuthenticated(
-          sql,
-          techClaims,
-          (tx) =>
-            tx`INSERT INTO inspection_media (inspection_id, type, storage_path, source_ref) VALUES (${INSP}, 'photo', 'q/1', 'fcp-item:x')`,
+    it("authenticated admin INSERT with fcp_job_id fails 42501; without server columns succeeds", async () => {
+      const id1 = "00000000-0000-4000-8000-0000000000e1";
+      const id2 = "00000000-0000-4000-8000-0000000000e2";
+      expect(
+        await sqlstate(() =>
+          asAuthenticated(
+            sql,
+            adminClaims,
+            (tx) =>
+              tx`INSERT INTO inspections (id, inspector_id, fcp_job_id) VALUES (${id1}, ${ADMIN}, ${JOB_1})`,
+          ),
         ),
-      ),
-    ).toBe("42501");
-    await asAuthenticated(
-      sql,
-      techClaims,
-      (tx) =>
-        tx`INSERT INTO inspection_media (inspection_id, type, storage_path) VALUES (${INSP}, 'photo', 'q/2')`,
-    );
-    await sql`DELETE FROM inspection_media WHERE inspection_id = ${INSP}`;
+      ).toBe("42501");
+      await asAuthenticated(
+        sql,
+        adminClaims,
+        (tx) => tx`INSERT INTO inspections (id, inspector_id) VALUES (${id2}, ${ADMIN})`,
+      );
+      await sql`DELETE FROM inspections WHERE id = ${id2}`;
+    });
+
+    it("authenticated INSERT into inspection_media with a source_ref fails 42501; without one succeeds", async () => {
+      expect(
+        await sqlstate(() =>
+          asAuthenticated(
+            sql,
+            techClaims,
+            (tx) =>
+              tx`INSERT INTO inspection_media (inspection_id, type, storage_path, source_ref) VALUES (${INSP}, 'photo', 'q/1', 'fcp-item:x')`,
+          ),
+        ),
+      ).toBe("42501");
+      await asAuthenticated(
+        sql,
+        techClaims,
+        (tx) =>
+          tx`INSERT INTO inspection_media (inspection_id, type, storage_path) VALUES (${INSP}, 'photo', 'q/2')`,
+      );
+      await sql`DELETE FROM inspection_media WHERE inspection_id = ${INSP}`;
+    });
+
+    it("authenticated UPDATE of source_ref never changes it: no UPDATE policy hides the row, and with a permissive policy the trigger refuses (42501)", async () => {
+      const mid = "00000000-0000-4000-8000-0000000000f1";
+      await sql`INSERT INTO inspection_media (id, inspection_id, type, storage_path, source_ref) VALUES (${mid}, ${INSP}, 'photo', 'sr/1', 'fcp-item:a')`;
+      const upd = (tx: postgres.Sql) =>
+        tx`UPDATE inspection_media SET source_ref = 'fcp-item:b' WHERE id = ${mid} RETURNING id`;
+
+      // as shipped there is no UPDATE policy on inspection_media, so RLS hides the row
+      expect(await asAuthenticated(sql, techClaims, upd)).toHaveLength(0);
+
+      // with a deliberately permissive policy the trigger is what stops it
+      await sql`CREATE POLICY tmp_media_update ON inspection_media FOR UPDATE TO authenticated USING (true) WITH CHECK (true)`;
+      try {
+        const err = await asAuthenticated(sql, techClaims, upd).then(
+          () => null,
+          (e) => e as { code?: string; message?: string },
+        );
+        expect(err?.code).toBe("42501");
+        expect(err?.message).toContain("server-managed column");
+      } finally {
+        await sql`DROP POLICY tmp_media_update ON inspection_media`;
+      }
+      const [row] = await sql`SELECT source_ref FROM inspection_media WHERE id = ${mid}`;
+      expect(row.source_ref).toBe("fcp-item:a");
+      await sql`DELETE FROM inspection_media WHERE id = ${mid}`;
+    });
+
+    it("anon is blocked by the trigger when it tries to set a server column", async () => {
+      const err = await asAnon(
+        sql,
+        (tx) =>
+          tx`INSERT INTO inspections (id, inspector_id, fcp_job_id) VALUES ('00000000-0000-4000-8000-0000000000f2', ${TECH}, ${JOB_1})`,
+      ).catch((e) => e as { code?: string; message?: string });
+      expect((err as { code?: string }).code).toBe("42501");
+    });
   });
 
   it("storage policies: tech may write inside an inspection folder but not under reports/; role claim required", async () => {
@@ -250,6 +310,185 @@ describePg("migration 0017 (real Postgres)", () => {
     );
     expect(delOwn).toHaveLength(1);
     await sql`DELETE FROM storage.objects`;
+  });
+
+  describe("section C: the browser roles have no write privileges on the two tables", () => {
+    const tables = ["inspections", "inspection_media"];
+    const privs = ["INSERT", "UPDATE", "DELETE"];
+
+    it.each(
+      tables.flatMap((t) => privs.map((p) => [t, p] as const)),
+    )("anon and authenticated do not hold %s %s", async (t, p) => {
+      for (const role of ["anon", "authenticated"]) {
+        const [r] = await sql`SELECT has_table_privilege(${role}, ${`public.${t}`}, ${p}) AS has`;
+        expect(r.has).toBe(false);
+      }
+    });
+
+    it("SELECT is untouched for anon and authenticated", async () => {
+      for (const t of tables) {
+        for (const role of ["anon", "authenticated"]) {
+          const [r] =
+            await sql`SELECT has_table_privilege(${role}, ${`public.${t}`}, 'SELECT') AS has`;
+          expect(r.has).toBe(true);
+        }
+      }
+    });
+
+    const permissionDenied = async (fn: () => Promise<unknown>) => {
+      try {
+        await fn();
+        return null;
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        return `${err.code}:${err.message}`;
+      }
+    };
+
+    it("authenticated INSERT, UPDATE and DELETE on inspections fail with permission denied", async () => {
+      const id = "00000000-0000-4000-8000-0000000000aa";
+      for (const run of [
+        (tx: postgres.Sql) =>
+          tx`INSERT INTO inspections (id, inspector_id) VALUES (${id}, ${ADMIN})`,
+        (tx: postgres.Sql) => tx`UPDATE inspections SET form_data = '{}'::jsonb WHERE id = ${INSP}`,
+        (tx: postgres.Sql) => tx`DELETE FROM inspections WHERE id = ${INSP}`,
+      ]) {
+        const r = await permissionDenied(() => asAuthenticated(sql, adminClaims, run));
+        expect(r).toMatch(/^42501:permission denied for table inspections/);
+      }
+    });
+
+    it("a forged storage_path insert, an update and an upsert on inspection_media fail with permission denied", async () => {
+      const forged = (tx: postgres.Sql) =>
+        tx`INSERT INTO inspection_media (inspection_id, type, storage_path) VALUES (${INSP}, 'photo', 'reports/other/report.pdf')`;
+      const upsert = (tx: postgres.Sql) =>
+        tx`INSERT INTO inspection_media (inspection_id, type, storage_path, source_ref) VALUES (${INSP}, 'photo', 'x/1', NULL)
+           ON CONFLICT (inspection_id, source_ref) DO UPDATE SET storage_path = 'reports/other/report.pdf'`;
+      const upd = (tx: postgres.Sql) => tx`UPDATE inspection_media SET storage_path = 'x/2'`;
+      const del = (tx: postgres.Sql) => tx`DELETE FROM inspection_media`;
+      for (const run of [forged, upsert, upd, del]) {
+        const r = await permissionDenied(() => asAuthenticated(sql, techClaims, run));
+        expect(r).toMatch(/^42501:permission denied for table inspection_media/);
+      }
+      expect(
+        await sql`SELECT 1 FROM inspection_media WHERE storage_path LIKE 'reports/%'`,
+      ).toHaveLength(0);
+    });
+
+    it("anon cannot write either table", async () => {
+      const r1 = await permissionDenied(() =>
+        asAnon(
+          sql,
+          (tx) =>
+            tx`INSERT INTO inspection_media (inspection_id, type, storage_path) VALUES (${INSP}, 'photo', 'z/1')`,
+        ),
+      );
+      const r2 = await permissionDenied(() =>
+        asAnon(sql, (tx) => tx`UPDATE inspections SET form_data = '{}'::jsonb`),
+      );
+      expect(r1).toMatch(/^42501:permission denied/);
+      expect(r2).toMatch(/^42501:permission denied/);
+    });
+
+    it("authenticated can still SELECT what the policies allow, and only that", async () => {
+      const own = await asAuthenticated(sql, techClaims, (tx) => tx`SELECT id FROM inspections`);
+      expect(own.map((r) => r.id)).toContain(INSP);
+      const other = await asAuthenticated(
+        sql,
+        { sub: "00000000-0000-4000-8000-0000000000ee", user_role: "field_tech" },
+        (tx) => tx`SELECT id FROM inspections`,
+      );
+      expect(other).toHaveLength(0);
+      const office = await asAuthenticated(
+        sql,
+        { sub: "00000000-0000-4000-8000-0000000000ef", user_role: "office_staff" },
+        (tx) => tx`SELECT id FROM inspections`,
+      );
+      expect(office.map((r) => r.id)).toContain(INSP);
+    });
+
+    it("the owner role and the service role can still write", async () => {
+      const id = "00000000-0000-4000-8000-0000000000ab";
+      await sql`INSERT INTO inspections (id, inspector_id) VALUES (${id}, ${TECH})`;
+      await sql`UPDATE inspections SET form_data = '{"o":1}'::jsonb WHERE id = ${id}`;
+      await sql.begin(async (tx) => {
+        const q = tx as unknown as postgres.Sql;
+        await q`SET LOCAL ROLE service_role`;
+        await q`INSERT INTO inspection_media (inspection_id, type, storage_path) VALUES (${id}, 'photo', 's/1')`;
+        await q`UPDATE inspection_media SET storage_path = 's/2' WHERE inspection_id = ${id}`;
+        await q`DELETE FROM inspection_media WHERE inspection_id = ${id}`;
+      });
+      await sql`DELETE FROM inspections WHERE id = ${id}`;
+    });
+
+    it("every section starts with a 5 s lock timeout", () => {
+      for (const sec of [sectionA, sectionB, sectionC]) {
+        const firstStatement = sec
+          .split("\n")
+          .filter((l) => l.trim() && !l.trim().startsWith("--"))[0];
+        expect(firstStatement).toBe("SET LOCAL lock_timeout = '5s';");
+      }
+    });
+
+    it("the apply script runs twice against the local database, passes its own checks and prints no URL", () => {
+      const run = () =>
+        spawnSync("node", ["scripts/apply-fieldcall-import-migration.mjs"], {
+          cwd: process.cwd(),
+          env: { PATH: process.env.PATH ?? "", DATABASE_URL: PG_URL },
+          encoding: "utf8",
+        });
+      for (let i = 0; i < 2; i++) {
+        const r = run();
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toContain("target: local");
+        expect(r.stdout).toContain("Verification passed");
+        expect(r.stdout).toContain("write privileges removed");
+        expect(r.stdout + r.stderr).not.toContain(PG_URL);
+      }
+    }, 60_000);
+
+    it("the apply script exits 5 when a browser role holds a write privilege again, and 0 once restored", async () => {
+      await grantBrowserWrites(sql);
+      try {
+        const r = spawnSync(
+          "node",
+          ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],
+          {
+            cwd: process.cwd(),
+            env: { PATH: process.env.PATH ?? "", DATABASE_URL: PG_URL },
+            encoding: "utf8",
+          },
+        );
+        expect(r.status).toBe(5);
+      } finally {
+        await revokeBrowserWrites(sql);
+      }
+    }, 60_000);
+
+    it("the apply script prefers DATABASE_URL over DIRECT_URL unless --direct is passed", () => {
+      const env = {
+        PATH: process.env.PATH ?? "",
+        DATABASE_URL: PG_URL,
+        DIRECT_URL: "postgresql://x:y@db.example.supabase.co:5432/postgres",
+      };
+      const pooled = spawnSync(
+        "node",
+        ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],
+        {
+          cwd: process.cwd(),
+          env,
+          encoding: "utf8",
+        },
+      );
+      expect(pooled.status).toBe(0);
+      const direct = spawnSync(
+        "node",
+        ["scripts/apply-fieldcall-import-migration.mjs", "--check-only", "--direct"],
+        { cwd: process.cwd(), env, encoding: "utf8" },
+      );
+      expect(direct.status).toBe(3);
+      expect(direct.stderr).not.toContain("x:y");
+    }, 60_000);
   });
 
   it("both triggers are enabled", async () => {
