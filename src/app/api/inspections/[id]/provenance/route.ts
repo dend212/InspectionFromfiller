@@ -2,7 +2,10 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { inspections } from "@/lib/db/schema";
+import { getFieldcallConfig } from "@/lib/fieldcall/config";
+import { checkFieldcallProvenance } from "@/lib/fieldcall/provenance-guard";
 import { provenancePatchBodySchema } from "@/lib/prefill/provenance-schema";
+import type { FieldProvenance } from "@/lib/prefill/types";
 import { requireInspectionAccess } from "@/lib/prefill/route-access";
 
 /**
@@ -28,6 +31,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       { error: "Invalid provenance", details: parsed.error.flatten() },
       { status: 400 },
     );
+  }
+
+  // FieldCall entries are created only by the import: against the stored map, the browser may keep,
+  // remove or change the state of them, but not create one, change its recordId, or aim its link elsewhere
+  const [current] = await db
+    .select({ fieldProvenance: inspections.fieldProvenance })
+    .from(inspections)
+    .where(eq(inspections.id, id))
+    .limit(1);
+  const configured = getFieldcallConfig();
+  const guard = checkFieldcallProvenance(
+    current?.fieldProvenance as FieldProvenance | null | undefined,
+    parsed.data.fieldProvenance,
+    configured ? new URL(configured.base).origin : null,
+  );
+  if (!guard.ok) {
+    return NextResponse.json({ error: "Provenance entry not allowed" }, { status: 400 });
   }
 
   // Whole-map replace is last-writer-wins across tabs/devices by design (spec §4).

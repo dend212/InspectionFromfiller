@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockGetUser, mockGetSession, mockCreateClient, mockDbSelect, mockDbUpdate, mockSet } =
   vi.hoisted(() => {
@@ -108,7 +108,9 @@ describe("PATCH /api/inspections/[id]/provenance", () => {
   });
 
   it("returns 403 when a field tech writes to a non-draft", async () => {
-    mockDbSelect.mockResolvedValueOnce([{ inspectorId: "user-1", status: "in_review", formData: {} }]);
+    mockDbSelect.mockResolvedValueOnce([
+      { inspectorId: "user-1", status: "in_review", formData: {} },
+    ]);
     const res = await PATCH(makeRequest(BODY), makeParams("insp-1"));
     expect(res.status).toBe(403);
   });
@@ -124,7 +126,9 @@ describe("PATCH /api/inspections/[id]/provenance", () => {
     mockGetSession.mockResolvedValueOnce({
       data: { session: { access_token: fakeAccessToken({ user_role: "admin" }) } },
     });
-    mockDbSelect.mockResolvedValueOnce([{ inspectorId: "other", status: "completed", formData: {} }]);
+    mockDbSelect.mockResolvedValueOnce([
+      { inspectorId: "other", status: "completed", formData: {} },
+    ]);
     const res = await PATCH(makeRequest({ fieldProvenance: {} }), makeParams("insp-1"));
     expect(res.status).toBe(200);
   });
@@ -133,7 +137,9 @@ describe("PATCH /api/inspections/[id]/provenance", () => {
     mockGetSession.mockResolvedValueOnce({
       data: { session: { access_token: fakeAccessToken({ user_role: "office_staff" }) } },
     });
-    mockDbSelect.mockResolvedValueOnce([{ inspectorId: "other", status: "in_review", formData: {} }]);
+    mockDbSelect.mockResolvedValueOnce([
+      { inspectorId: "other", status: "in_review", formData: {} },
+    ]);
     const verified = { ...ENTRY, state: "verified" };
     const res = await PATCH(
       makeRequest({ fieldProvenance: { "facilityInfo.taxParcelNumber": verified } }),
@@ -160,10 +166,85 @@ describe("PATCH /api/inspections/[id]/provenance", () => {
     expect((await badSource.json()).error).toBe("Invalid provenance");
 
     const badUrl = await PATCH(
-      makeRequest({ fieldProvenance: { "facilityInfo.x": { ...ENTRY, sourceUrl: "javascript:alert(1)" } } }),
+      makeRequest({
+        fieldProvenance: { "facilityInfo.x": { ...ENTRY, sourceUrl: "javascript:alert(1)" } },
+      }),
       makeParams("insp-1"),
     );
     expect(badUrl.status).toBe(400);
     expect(mockSet).not.toHaveBeenCalled();
+  });
+  describe("FieldCall entries (review item 9)", () => {
+    const ORIGIN = "https://fcp.example.test";
+    const PATH_ = "septicTank.tanks.0.tankCapacity";
+    const ITEM = "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+    const onsite = (over: Record<string, unknown> = {}) => ({
+      source: "fieldcall",
+      state: "prefilled",
+      kind: "fill",
+      value: "1000",
+      confidence: 1,
+      explanation: "From the FieldCall on-site checklist (J260176)",
+      recordId: ITEM,
+      sourceUrl: `${ORIGIN}/jobs/abc`,
+      at: "2026-12-11T10:00:00.000Z",
+      ...over,
+    });
+    const stored = (map: Record<string, unknown>) =>
+      mockDbSelect.mockResolvedValue([
+        { inspectorId: "user-1", status: "draft", formData: {}, fieldProvenance: map },
+      ]);
+    const send = (map: Record<string, unknown>) =>
+      PATCH(makeRequest({ fieldProvenance: map }), makeParams("insp-1"));
+
+    beforeEach(() => {
+      vi.stubEnv("FIELDCALL_API_BASE", ORIGIN);
+      vi.stubEnv("FIELDCALL_API_KEY", "sk_live_TESTKEYTESTKEYTESTKEY");
+      vi.stubEnv("FIELDCALL_MEDIA_ORIGIN", "https://media.example.test");
+      vi.stubEnv("FIELDCALL_IMPORT_SINCE", "2026-12-08");
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("refuses a forged FieldCall entry on a path that has none stored (400, nothing saved)", async () => {
+      stored({});
+      const res = await send({ [PATH_]: onsite() });
+      expect(res.status).toBe(400);
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+
+    it("refuses a changed recordId", async () => {
+      stored({ [PATH_]: onsite() });
+      const res = await send({ [PATH_]: onsite({ recordId: "fcp-item:forged" }) });
+      expect(res.status).toBe(400);
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+
+    it("refuses a sourceUrl on a foreign origin", async () => {
+      stored({ [PATH_]: onsite() });
+      const res = await send({ [PATH_]: onsite({ sourceUrl: "https://evil.example.test/x" }) });
+      expect(res.status).toBe(400);
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+
+    it("accepts the UI's own transitions: keep, verify, edit, remove", async () => {
+      stored({ [PATH_]: onsite() });
+      for (const map of [
+        { [PATH_]: onsite() },
+        { [PATH_]: onsite({ state: "verified" }) },
+        { [PATH_]: onsite({ state: "edited", value: "1250" }) },
+        {},
+      ]) {
+        mockSet.mockClear();
+        const res = await send(map);
+        expect(res.status).toBe(200);
+        expect(mockSet).toHaveBeenCalledWith({ fieldProvenance: map });
+      }
+    });
+
+    it("leaves entries from other sources unchanged: new ones and any URL are still accepted", async () => {
+      stored({});
+      const res = await send({ "facilityInfo.taxParcelNumber": ENTRY });
+      expect(res.status).toBe(200);
+    });
   });
 });
