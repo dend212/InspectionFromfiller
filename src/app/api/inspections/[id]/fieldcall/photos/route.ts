@@ -3,8 +3,8 @@ import { FieldcallError } from "@/lib/fieldcall/errors";
 import { UUID_RE } from "@/lib/fieldcall/ids";
 import { loadLinkedInspection } from "@/lib/fieldcall/import-store";
 import { retryFieldcallPhotos } from "@/lib/fieldcall/photo-retry";
-import { checkBodyHeaders } from "@/lib/fieldcall/read-json";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
+import { checkBodyHeaders } from "@/lib/fieldcall/read-json";
 import { requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,

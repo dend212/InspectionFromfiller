@@ -1,8 +1,8 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
-import { CUSTOMER_EMAIL_PROVENANCE_KEY, customerEmailEntry } from "@/lib/fieldcall/customer-email";
 import { getFieldcallPayload } from "@/lib/fieldcall/client";
 import { getFieldcallConfig } from "@/lib/fieldcall/config";
+import { CUSTOMER_EMAIL_PROVENANCE_KEY, customerEmailEntry } from "@/lib/fieldcall/customer-email";
 import { FIELDCALL_ERROR_TEXT } from "@/lib/fieldcall/error-copy";
 import { FieldcallError } from "@/lib/fieldcall/errors";
 import { UUID_RE } from "@/lib/fieldcall/ids";
@@ -23,8 +23,8 @@ import {
   createPhotoCopyDeps,
   type PhotoCopyResult,
 } from "@/lib/fieldcall/photos";
-import { readJsonBody } from "@/lib/fieldcall/read-json";
 import { takeToken } from "@/lib/fieldcall/rate-limit";
+import { readJsonBody } from "@/lib/fieldcall/read-json";
 import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,

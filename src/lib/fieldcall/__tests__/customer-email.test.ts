@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   afterEmailSaved,
-  CUSTOMER_EMAIL_PROVENANCE_KEY as KEY,
   customerEmailEntry,
   emailCameFromFieldcall,
+  CUSTOMER_EMAIL_PROVENANCE_KEY as KEY,
 } from "../customer-email";
 
 const NOW = "2026-12-01T10:00:00.000Z";

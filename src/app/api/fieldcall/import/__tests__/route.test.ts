@@ -11,8 +11,8 @@ import { ADEQ_KEYS } from "@/lib/fieldcall/contract";
 import { FieldcallError, type FieldcallErrorCode } from "@/lib/fieldcall/errors";
 import { countFilled, mapFieldcallJob } from "@/lib/fieldcall/map-job";
 import { __resetRateLimitForTests, takeToken } from "@/lib/fieldcall/rate-limit";
-import { fieldProvenanceSchema } from "@/lib/prefill/provenance-schema";
 import type { FieldcallPayloadResult } from "@/lib/fieldcall/schema";
+import { fieldProvenanceSchema } from "@/lib/prefill/provenance-schema";
 
 const h = vi.hoisted(() => ({
   getUser: vi.fn(),
