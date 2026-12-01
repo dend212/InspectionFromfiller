@@ -82,6 +82,8 @@ export function issueText(issue: FieldcallImportIssue): string {
       return "FieldCall uses a newer checklist version. Only the address, date and techs were filled.";
     case "non_az_state":
       return "FieldCall lists a state other than Arizona for this address.";
+    case "job_number_cut":
+      return "The FieldCall job number is longer than this app keeps (32 characters); the first 32 are saved.";
     default:
       return "Something from FieldCall couldn't be imported.";
   }

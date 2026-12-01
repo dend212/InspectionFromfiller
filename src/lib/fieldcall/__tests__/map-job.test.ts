@@ -436,6 +436,33 @@ describe("header facts", () => {
     q.property.state = "Arizona";
     expect(run(q).issues.map((i) => i.kind)).not.toContain("non_az_state");
   });
+  describe("job number longer than the database's 32 characters (review item 10)", () => {
+    const withNumber = (n: string) => {
+      const p = structuredClone(fullPayload());
+      p.job.number = n;
+      return run(p);
+    };
+    it("a 40-character number is stored as its first 32 characters and raises a plain issue", () => {
+      const n = `J${"0123456789".repeat(4)}`.slice(0, 40);
+      expect(n).toHaveLength(40);
+      const plan = withNumber(n);
+      expect(plan.columns.fcpJobNumber).toBe(n.slice(0, 32));
+      expect(plan.issues.map((i) => i.kind)).toContain("job_number_cut");
+    });
+    it("a 32-character number is kept whole with no issue", () => {
+      const n = "J".repeat(32);
+      const plan = withNumber(n);
+      expect(plan.columns.fcpJobNumber).toBe(n);
+      expect(plan.issues.map((i) => i.kind)).not.toContain("job_number_cut");
+    });
+    it("an ordinary number and a null number raise nothing", () => {
+      expect(withNumber("J260176").issues.map((i) => i.kind)).not.toContain("job_number_cut");
+      const p = structuredClone(fullPayload());
+      p.job.number = null;
+      expect(run(p).columns.fcpJobNumber).toBeNull();
+    });
+  });
+
   it("the customer name is only a 0.6 chip, never a form value", () => {
     const plan = run();
     expect(plan.formData.facilityInfo.sellerName).toBe("");

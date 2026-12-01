@@ -193,7 +193,10 @@ export function mapFieldcallJob(
   const { now } = opts;
   const base = result.kind === "full" ? result.payload : result.header;
   const jobUrl = result.jobUrl;
-  const jobNumber = base.job.number;
+  // The database keeps at most 32 characters of the job number (CHECK inspections_fcp_job_number_len)
+  const JOB_NUMBER_MAX = 32;
+  const rawJobNumber = base.job.number;
+  const jobNumber = rawJobNumber ? clipCodePoints(rawJobNumber, JOB_NUMBER_MAX) : rawJobNumber;
   const numberText = jobNumber ? ` ${jobNumber}` : "";
 
   const formData = getDefaultFormValues(opts.inspectorName) as unknown as ImportFormData;
@@ -587,6 +590,7 @@ export function mapFieldcallJob(
     formData.facilityInfo.facilityCity = city;
     fact("facilityInfo.facilityCity", city, "city");
   }
+  if (rawJobNumber && jobNumber !== rawJobNumber) addIssue("job_number_cut");
   const zip = prop.zip ? formatZip(prop.zip) : null;
   if (zip) {
     formData.facilityInfo.facilityZip = zip;

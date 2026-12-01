@@ -15,7 +15,8 @@ export type FieldcallIssueKind =
   | "no_checklist"
   | "override"
   | "unsupported_contract"
-  | "non_az_state";
+  | "non_az_state"
+  | "job_number_cut";
 
 export type FieldcallPhotoReason =
   | "rejected"

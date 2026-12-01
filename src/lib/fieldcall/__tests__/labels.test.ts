@@ -20,6 +20,7 @@ const KINDS: FieldcallIssueKind[] = [
   "override",
   "unsupported_contract",
   "non_az_state",
+  "job_number_cut",
 ];
 const REASONS = Object.keys(PHOTO_REASON_TEXT) as FieldcallPhotoReason[];
 const RAW_TOKEN =
