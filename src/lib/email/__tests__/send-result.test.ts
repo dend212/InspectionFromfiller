@@ -28,12 +28,16 @@ describe("failedSendResponse", () => {
 
   it("returns a safe 502 without exposing the provider message", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = failedSendResponse({ data: null, error: { name: "x", message: "nope" } });
+    const res = failedSendResponse(
+      { data: null, error: { name: "x", message: "nope" } },
+      "send-summary-email",
+    );
     expect(res?.status).toBe(502);
     expect(await res?.json()).toEqual({
-      error: "Failed to send email (x). Check the address and try again.",
+      error: "Failed to send email (x). Please try again.",
     });
     expect(JSON.stringify(spy.mock.calls)).not.toContain("nope");
+    expect(JSON.stringify(spy.mock.calls)).toContain("[send-summary-email]");
     spy.mockRestore();
   });
 });

@@ -23,16 +23,19 @@ export function describeSendFailure(
 
 /**
  * For API routes: returns a 502 response when the send did not go through, otherwise null. Logs the
- * a sanitized error name and status only, never the provider message.
+ * only a sanitized error name and status only, never the provider message.
  */
-export function failedSendResponse(result: ResendSendResult): NextResponse | null {
+export function failedSendResponse(
+  result: ResendSendResult,
+  scope: "send-email" | "send-summary-email" = "send-email",
+): NextResponse | null {
   const failure = describeSendFailure(result);
   if (!failure) return null;
   const name = /^[a-zA-Z0-9_]{1,60}$/.test(failure.name) ? failure.name : "unknown";
   const status = typeof result.error?.statusCode === "number" ? result.error.statusCode : "-";
-  console.error(`[send-email] resend failed name=${name} status=${status}`);
+  console.error(`[${scope}] resend failed name=${name} status=${status}`);
   return NextResponse.json(
-    { error: `Failed to send email (${name}). Check the address and try again.` },
+    { error: `Failed to send email (${name}). Please try again.` },
     { status: 502 },
   );
 }

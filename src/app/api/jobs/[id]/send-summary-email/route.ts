@@ -118,7 +118,7 @@ SewerTime Septic`;
       subject,
       text: emailBody,
     });
-    const failed = failedSendResponse(result);
+    const failed = failedSendResponse(result, "send-summary-email");
     if (failed) return failed;
   } catch (err) {
     console.error("[jobs/send-summary-email] Resend failed:", err);
