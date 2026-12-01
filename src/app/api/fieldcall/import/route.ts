@@ -22,6 +22,7 @@ import {
   createPhotoCopyDeps,
   type PhotoCopyResult,
 } from "@/lib/fieldcall/photos";
+import { takeToken } from "@/lib/fieldcall/rate-limit";
 import { requireFieldcallImporter, verifiedSessionEmail } from "@/lib/fieldcall/route-auth";
 import {
   errorResponse,
@@ -67,8 +68,12 @@ function existingResponse(link: FcpLinkedRow, userId: string, role: FieldcallImp
       "This FieldCall job was already imported by another inspector.",
     );
   }
-  if (link.status === "draft") {
-    // Photos that are missing get another try after the answer is sent (decision 9)
+  // Photos that are missing get another try after the answer is sent (decision 9), but only while
+  // the photo-retry allowance (the same one as the Retry photos button) has room
+  const retryAllowed =
+    link.status === "draft" &&
+    takeToken(`fieldcall-photos:${userId}`, { max: 10, windowMs: 60_000 }).ok;
+  if (retryAllowed) {
     after(() =>
       retryFieldcallPhotos({ id: link.id, fcpJobId: link.fcpJobId, fcpJobNumber: null }).then(
         () => undefined,
@@ -97,6 +102,16 @@ export async function POST(request: Request) {
   const auth = await requireFieldcallImporter();
   if (!auth.ok) return auth.response;
   const { user, role } = auth;
+
+  const limit = takeToken(`fieldcall-import:${user.id}`, { max: 10, windowMs: 60_000 });
+  if (!limit.ok) {
+    return errorResponse(
+      429,
+      "rate_limited",
+      "Too many imports at once. Wait a minute and try again.",
+      { retryAfterSeconds: limit.retryAfterSeconds },
+    );
+  }
 
   // A field tech is matched to jobs by the email Supabase Auth verified for this session
   const sessionEmail = verifiedSessionEmail(user);

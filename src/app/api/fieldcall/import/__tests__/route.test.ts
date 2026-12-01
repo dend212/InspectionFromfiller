@@ -10,6 +10,7 @@ import {
 import { ADEQ_KEYS } from "@/lib/fieldcall/contract";
 import { FieldcallError, type FieldcallErrorCode } from "@/lib/fieldcall/errors";
 import { countFilled, mapFieldcallJob } from "@/lib/fieldcall/map-job";
+import { __resetRateLimitForTests, takeToken } from "@/lib/fieldcall/rate-limit";
 import type { FieldcallPayloadResult } from "@/lib/fieldcall/schema";
 
 const h = vi.hoisted(() => ({
@@ -104,6 +105,7 @@ const copiedBoth = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetRateLimitForTests();
   h.getUser.mockResolvedValue({ data: { user: USER } });
   h.getUserRole.mockResolvedValue("office_staff");
   h.config.mockReturnValue({
@@ -167,6 +169,58 @@ describe("request body", () => {
     expect(json.code).toBe("invalid_request");
     expect(JSON.stringify(json)).not.toMatch(/zod|expected|path|issues/i);
     expect(h.find).not.toHaveBeenCalled();
+  });
+});
+
+describe("rate limits", () => {
+  const TEXT = "Too many imports at once. Wait a minute and try again.";
+  it("the 11th import request in a minute is 429 with the plain message, and nothing else runs", async () => {
+    h.find.mockResolvedValue([
+      { id: "insp-9", inspectorId: USER.id, status: "submitted", fcpJobId: JOB_ID },
+    ]);
+    for (let i = 0; i < 10; i++) expect((await POST(post({ jobId: JOB_ID }))).status).toBe(200);
+    h.find.mockClear();
+    const res = await POST(post({ jobId: JOB_ID }));
+    expect(res.status).toBe(429);
+    const body = await res.json();
+    expect(body.error).toBe(TEXT);
+    expect(body.code).toBe("rate_limited");
+    expect(body.retryAfterSeconds).toBeGreaterThan(0);
+    expect(h.find).not.toHaveBeenCalled();
+    expect(h.getPayload).not.toHaveBeenCalled();
+    expect(h.insert).not.toHaveBeenCalled();
+  });
+  it("is checked right after the session: a malformed body counts and is limited too", async () => {
+    for (let i = 0; i < 10; i++) expect((await POST(post("nope"))).status).toBe(400);
+    expect((await POST(post("nope"))).status).toBe(429);
+  });
+  it("is per user: someone else is not held back, and a signed-out or wrong-role caller never reaches it", async () => {
+    for (let i = 0; i < 11; i++) await POST(post({ jobId: JOB_ID }));
+    h.getUser.mockResolvedValue({ data: { user: { ...USER, id: "someone-else" } } });
+    expect((await POST(post({ jobId: JOB_ID }))).status).not.toBe(429);
+    h.getUser.mockResolvedValue({ data: { user: null } });
+    expect((await POST(post({ jobId: JOB_ID }))).status).toBe(401);
+  });
+  it("a repeat POST for an existing draft schedules a photo retry only while the photo-retry limiter allows it", async () => {
+    h.find.mockResolvedValue([
+      { id: "insp-9", inspectorId: USER.id, status: "draft", fcpJobId: JOB_ID },
+    ]);
+    for (let i = 0; i < 10; i++)
+      takeToken(`fieldcall-photos:${USER.id}`, { max: 10, windowMs: 60_000 });
+    const res = await POST(post({ jobId: JOB_ID }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ existing: true, inspectionId: "insp-9", status: "draft" });
+    expect(h.after).not.toHaveBeenCalled();
+  });
+  it("and it uses up the same allowance as the Retry photos button", async () => {
+    h.find.mockResolvedValue([
+      { id: "insp-9", inspectorId: USER.id, status: "draft", fcpJobId: JOB_ID },
+    ]);
+    await POST(post({ jobId: JOB_ID }));
+    expect(h.after).toHaveBeenCalledTimes(1);
+    let left = 0;
+    while (takeToken(`fieldcall-photos:${USER.id}`, { max: 10, windowMs: 60_000 }).ok) left += 1;
+    expect(left).toBe(9);
   });
 });
 
