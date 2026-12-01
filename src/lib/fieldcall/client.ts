@@ -99,7 +99,7 @@ const isJsonContentType = (value: string | null): boolean => {
  * Reads the body with a hard byte cap. Gives up (and cancels the stream) when the cap is passed or the
  * signal fires, so a slow or endless body can never hold the call open.
  */
-async function readBodyCapped(
+export async function readBodyCapped(
   res: Response,
   signal: AbortSignal,
   cap: number,
@@ -113,19 +113,21 @@ async function readBodyCapped(
   if (!reader) return { text: "" };
   const chunks: Uint8Array[] = [];
   let total = 0;
+  // One listener for the whole read: it cancels the stream and rejects the pending read
+  let rejectOnAbort: (err: Error) => void = () => undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    rejectOnAbort = reject;
+  });
+  aborted.catch(() => undefined); // never an unhandled rejection when nothing is waiting
   const onAbort = (): void => {
+    rejectOnAbort(new Error("aborted"));
     reader.cancel().catch(() => undefined);
   };
-  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) onAbort();
+  else signal.addEventListener("abort", onAbort, { once: true });
   try {
     for (;;) {
-      const next = await Promise.race([
-        reader.read(),
-        new Promise<never>((_, reject) => {
-          if (signal.aborted) reject(new Error("aborted"));
-          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-        }),
-      ]);
+      const next = await Promise.race([reader.read(), aborted]);
       if (next.done) break;
       total += next.value.byteLength;
       if (total > cap) {

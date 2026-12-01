@@ -102,8 +102,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Validate that all paths belong to this inspection
   for (const path of storagePaths) {
     if (!isInspectionStoragePath(id, path)) {
+      console.warn(`[scan] a storage path does not belong to inspection ${id}`);
       return NextResponse.json(
-        { error: `Invalid storage path: must belong to inspection ${id}` },
+        { error: "That upload could not be saved. Reload the page and try again." },
         { status: 400 },
       );
     }
@@ -121,8 +122,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const { data, error } = await admin.storage.from("inspection-media").download(storagePath);
 
       if (error || !data) {
+        console.error(`[scan] could not download ${storagePath}`);
         return NextResponse.json(
-          { error: `Failed to download image: ${storagePath}` },
+          { error: "That photo could not be read. Reload the page and try again." },
           { status: 500 },
         );
       }

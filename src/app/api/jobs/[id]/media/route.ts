@@ -62,7 +62,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Only a path the upload-url route handed out for THIS job (and checklist item) may be registered
   if (!isJobMediaPath(id, storagePath, bucket, body.checklistItemId)) {
-    return NextResponse.json({ error: "storagePath is not valid for this job" }, { status: 400 });
+    console.warn(`[jobs/media] storagePath is not valid for this job (job ${id})`);
+    return NextResponse.json(
+      { error: "That upload could not be saved. Reload the page and try again." },
+      { status: 400 },
+    );
   }
 
   let checklistItemId: string | null = null;

@@ -99,6 +99,17 @@ describe("POST /api/jobs/[id]/media: a path outside this job's own folder is ref
     expect(m.values).not.toHaveBeenCalled();
     expect(m.activity).not.toHaveBeenCalled();
   });
+  it("the refusal is a plain sentence that mentions no internals, and the reason goes to the server log", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await call({ storagePath: "reports/other/x.jpg", bucket: "general" });
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error).toBe("That upload could not be saved. Reload the page and try again.");
+    expect(error).not.toMatch(/storagePath/i);
+    expect(warn.mock.calls.flat().join(" ")).toContain("storagePath is not valid for this job");
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("reports/other");
+    warn.mockRestore();
+  });
   it("a checklist item path for another item is refused", async () => {
     const res = await call({
       storagePath: `jobs/${JOB}/items/${OTHER_JOB}/${FILE}.jpg`,

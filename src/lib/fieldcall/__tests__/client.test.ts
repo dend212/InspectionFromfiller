@@ -5,6 +5,7 @@ import {
   getFieldcallPayload,
   LIST_PATH,
   listFieldcallJobs,
+  readBodyCapped,
 } from "../client";
 import { __resetFieldcallConfigLogForTests } from "../config";
 import { FieldcallError } from "../errors";
@@ -421,5 +422,40 @@ describe("headers and parsing", () => {
     const r = await settle(getFieldcallPayload(JOB_ID));
     expect(r.ok && r.v.kind).toBe("full");
     expect(r.ok && r.v.jobUrl).toContain("https://fcp.example.test/jobs/");
+  });
+});
+
+describe("readBodyCapped listens for the abort once (fix round 3, item 6a)", () => {
+  const many = (n: number) =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (many.i < n) controller.enqueue(new Uint8Array([97]));
+        else controller.close();
+        many.i += 1;
+      },
+    });
+  many.i = 0;
+
+  it("adds one abort listener however many chunks arrive, and removes everything when done", async () => {
+    many.i = 0;
+    const ac = new AbortController();
+    const add = vi.spyOn(ac.signal, "addEventListener");
+    const remove = vi.spyOn(ac.signal, "removeEventListener");
+    const res = new Response(many(500));
+    const out = await readBodyCapped(res, ac.signal, 1024 * 1024);
+    expect(out).toEqual({ text: "a".repeat(500) });
+    const added = add.mock.calls.filter(([type]) => type === "abort").length;
+    const removed = remove.mock.calls.filter(([type]) => type === "abort").length;
+    expect(added).toBe(1);
+    expect(removed).toBe(added);
+  });
+  it("still stops at once when the signal fires mid-read", async () => {
+    const ac = new AbortController();
+    const hang = new Response(
+      new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }),
+    );
+    const p = readBodyCapped(hang, ac.signal, 1024);
+    ac.abort();
+    await expect(p).rejects.toThrow();
   });
 });

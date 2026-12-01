@@ -472,6 +472,25 @@ describePg("migration 0017 (real Postgres)", () => {
       }
     }, 60_000);
 
+    it("a login failure prints only the error code and the host, never the database user (fix round 3, item 6c)", () => {
+      const url = new URL(PG_URL);
+      url.username = "no_such_role_zq7";
+      const r = spawnSync(
+        "node",
+        ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],
+        {
+          cwd: process.cwd(),
+          env: scriptEnv({ DATABASE_URL: url.toString() }),
+          encoding: "utf8",
+        },
+      );
+      expect(r.status).not.toBe(0);
+      const out = `${r.stdout}${r.stderr}`;
+      expect(out).not.toContain("no_such_role_zq7");
+      expect(out).toMatch(/error code 28/);
+      expect(out).toContain("127.0.0.1");
+    }, 60_000);
+
     it("the apply script prefers DATABASE_URL over DIRECT_URL unless --direct is passed", () => {
       const env = scriptEnv({
         DATABASE_URL: PG_URL,

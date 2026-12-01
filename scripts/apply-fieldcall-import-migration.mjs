@@ -51,6 +51,16 @@ if (!isLocal && !process.argv.includes("--remote")) {
 }
 console.log(isLocal ? "target: local" : `target: remote host ${hostname}`);
 
+// A login or connection failure says only the error code and the host: the server's message can carry
+// the database user name. Other errors keep their message (it is about the SQL, not the login).
+const describeFailure = (err) => {
+  const code = String(err?.code ?? "unknown");
+  const loginOrConnection = /^(28|08)/.test(code) || !/^[0-9A-Z]{5}$/.test(code);
+  return loginOrConnection
+    ? `error code ${code}, host ${hostname}`
+    : `SQLSTATE ${code}: ${err?.message ?? "no message"}`;
+};
+
 const file = await readFile(migrationPath, "utf8");
 const once = (m) => {
   const at = file.indexOf(m);
@@ -93,7 +103,7 @@ try {
         await client.begin((tx) => tx.unsafe(sql));
         console.log(`  section ${label[0]} applied`);
       } catch (err) {
-        console.error(`Section ${label[0]} FAILED (SQLSTATE ${err?.code ?? "unknown"}): ${err?.message ?? "no message"}`);
+        console.error(`Section ${label[0]} FAILED (${describeFailure(err)})`);
         console.error("The sections before it ARE applied and are safe on their own. Fix the cause and re-run (idempotent).");
         process.exit(4);
       }
@@ -199,7 +209,7 @@ try {
 
   console.log("\nVerification passed — migration 0017 applied and healthy.");
 } catch (err) {
-  console.error(`\nMIGRATION FAILED (SQLSTATE ${err?.code ?? "unknown"}): ${err?.message ?? "no message"}`);
+  console.error(`\nMIGRATION FAILED (${describeFailure(err)})`);
   process.exit(1);
 } finally {
   await client.end({ timeout: 5 });

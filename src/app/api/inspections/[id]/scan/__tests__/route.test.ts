@@ -360,7 +360,8 @@ describe("POST /api/inspections/[id]/scan", () => {
 
       expect(res.status).toBe(400);
       const json = await res.json();
-      expect(json.error).toMatch(/invalid storage path/i);
+      expect(json.error).toBe("That upload could not be saved. Reload the page and try again.");
+      expect(json.error).not.toContain(id);
     });
 
     it.each([
@@ -380,10 +381,7 @@ describe("POST /api/inspections/[id]/scan", () => {
 
     it("returns 400 when storagePaths is not an array", async () => {
       const id = uniqueId();
-      const res = await POST(
-        makeRequest({ storagePaths: "not-an-array" }, id),
-        makeParams(id),
-      );
+      const res = await POST(makeRequest({ storagePaths: "not-an-array" }, id), makeParams(id));
 
       expect(res.status).toBe(400);
       const json = await res.json();
@@ -392,14 +390,12 @@ describe("POST /api/inspections/[id]/scan", () => {
 
     it("returns 400 when a path entry is not a string", async () => {
       const id = uniqueId();
-      const res = await POST(
-        makeRequest({ storagePaths: [123] }, id),
-        makeParams(id),
-      );
+      const res = await POST(makeRequest({ storagePaths: [123] }, id), makeParams(id));
 
       expect(res.status).toBe(400);
       const json = await res.json();
-      expect(json.error).toMatch(/invalid storage path/i);
+      expect(json.error).toBe("That upload could not be saved. Reload the page and try again.");
+      expect(json.error).not.toContain(id);
     });
 
     it("returns 400 when request body is not valid JSON", async () => {
@@ -511,8 +507,9 @@ describe("POST /api/inspections/[id]/scan", () => {
 
       expect(res.status).toBe(500);
       const json = await res.json();
-      expect(json.error).toMatch(/failed to download/i);
-      expect(json.error).toContain(`${id}/missing.jpg`);
+      expect(json.error).toBe("That photo could not be read. Reload the page and try again.");
+      expect(json.error).not.toContain(id);
+      expect(json.error).not.toContain("missing.jpg");
     });
 
     it("returns 500 when download returns null data without error", async () => {
@@ -526,7 +523,8 @@ describe("POST /api/inspections/[id]/scan", () => {
 
       expect(res.status).toBe(500);
       const json = await res.json();
-      expect(json.error).toMatch(/failed to download/i);
+      expect(json.error).toBe("That photo could not be read. Reload the page and try again.");
+      expect(json.error).not.toContain(id);
     });
   });
 
