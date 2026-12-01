@@ -148,3 +148,28 @@ it.each([201, 204])("handles status %i without retrying a malformed success", as
     });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("keeps private request and response fields out of client logs", async () => {
+  vi.restoreAllMocks();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "private_recipient_marker" }), { status: 422 }),
+    );
+    await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch(() => {});
+    const lines = JSON.stringify([warn.mock.calls, info.mock.calls, error.mock.calls]);
+    for (const privateValue of [
+      "test-key",
+      body.pdf.url,
+      body.pdf.sha256,
+      "private_recipient_marker",
+    ])
+      expect(lines).not.toContain(privateValue);
+  } finally {
+    warn.mockRestore();
+    info.mockRestore();
+    error.mockRestore();
+  }
+});
