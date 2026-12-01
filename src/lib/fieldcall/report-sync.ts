@@ -129,7 +129,6 @@ export async function syncReportToFieldcall(
 ): Promise<SyncOutcome | null> {
   const d = { ...defaults, ...overrides };
   const end = Math.min(input.deadline, d.now() + SYNC_BUDGET_MS);
-  let linked = false;
   const finish = async (outcome: SyncOutcome) => {
     try {
       if (!(await d.persist(input.inspectionId, input.expectedCompletedAt, outcome)))
@@ -143,7 +142,6 @@ export async function syncReportToFieldcall(
   try {
     const row = await d.load(input.inspectionId);
     if (!row?.fcpJobId) return null;
-    linked = true;
     if (row.finalizedPdfPath !== `reports/${input.inspectionId}/report.pdf`) return fail("no_pdf");
     if (!sameDate(row.completedAt, input.expectedCompletedAt)) return fail("pdf_changed");
     let bytes: Uint8Array;
@@ -211,7 +209,7 @@ export async function syncReportToFieldcall(
     }
     return fail(reason);
   } catch {
-    return linked ? fail("internal") : null;
+    return fail("internal");
   }
 }
 

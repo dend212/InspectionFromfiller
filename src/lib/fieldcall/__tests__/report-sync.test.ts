@@ -112,4 +112,87 @@ describe("report sync", () => {
     ).toEqual({ status: "failed", error: "pdf_changed" });
     expect(deps.put).not.toHaveBeenCalled();
   });
+  it("persists an internal failure when loading throws", async () => {
+    const deps = setup();
+    deps.load.mockRejectedValue(new Error("private failure"));
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "failed", error: "internal" });
+    expect(deps.persist).toHaveBeenCalledOnce();
+  });
+  it.each([
+    [new FieldcallError("auth_failed", 401), "auth_failed"],
+    [new FieldcallError("not_found", 404), "not_found"],
+    [new FieldcallError("rejected", 422, undefined, "hash_mismatch"), "rejected:hash_mismatch"],
+    [new FieldcallError("not_ready", 409, undefined, "job_cancelled"), "not_ready:job_cancelled"],
+  ])("stops on a final FieldCall error", async (error, code) => {
+    const deps = setup();
+    deps.put.mockRejectedValue(error);
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "failed", error: code });
+    expect(deps.put).toHaveBeenCalledTimes(1);
+  });
+  it("persists too-large, storage and exhausted retry outcomes", async () => {
+    const large = setup();
+    large.put.mockResolvedValue({
+      pdf: "too_large",
+      reportSentAt: "2026-01-01T00:00:00Z",
+      alreadySent: false,
+    });
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        large,
+      ),
+    ).toEqual({ status: "done", error: "pdf_too_large" });
+    const storage = setup();
+    storage.sign.mockRejectedValue(new Error("private"));
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        storage,
+      ),
+    ).toEqual({ status: "failed", error: "storage_error" });
+    const down = setup();
+    down.put.mockRejectedValue(new FieldcallError("unavailable", 502));
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        down,
+      ),
+    ).toEqual({ status: "failed", error: "unavailable" });
+    expect(down.put).toHaveBeenCalledTimes(3);
+  });
 });
