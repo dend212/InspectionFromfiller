@@ -17,6 +17,10 @@ import {
  */
 export const FIELDCALL_USER_AGENT = "SewerTime-InspectionFormFiller/1.0";
 export const FIELDCALL_REQUEST_TIMEOUT_MS = 15_000;
+/** One deadline for a whole call: every attempt, every wait and every body read together */
+export const FIELDCALL_OVERALL_DEADLINE_MS = 20_000;
+/** Largest response body we will read; the real payloads are far smaller */
+export const FIELDCALL_MAX_BODY_BYTES = 2 * 1024 * 1024;
 /** Cap on the total time spent waiting between retries, so an interactive request never hangs */
 export const FIELDCALL_MAX_RETRY_WAIT_MS = 6_000;
 export const LIST_PATH = "/api/integrations/iff/v1/adeq-jobs";
@@ -83,7 +87,64 @@ function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
 type Attempt =
   | { kind: "ok"; data: unknown; keyExpiresAt: string | null }
   | { kind: "rate_limited"; status: number; retryAfterMs?: number }
-  | { kind: "transient"; status?: number; badBody?: boolean };
+  | { kind: "transient"; status?: number; badBody?: boolean }
+  | { kind: "too_big" };
+
+const isJsonContentType = (value: string | null): boolean => {
+  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  return type === "application/json" || type.endsWith("+json");
+};
+
+/**
+ * Reads the body with a hard byte cap. Gives up (and cancels the stream) when the cap is passed or the
+ * signal fires, so a slow or endless body can never hold the call open.
+ */
+async function readBodyCapped(
+  res: Response,
+  signal: AbortSignal,
+  cap: number,
+): Promise<{ text: string } | "too_big"> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > cap) {
+    await res.body?.cancel().catch(() => undefined);
+    return "too_big";
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return { text: "" };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const onAbort = (): void => {
+    reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(new Error("aborted"));
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      ]);
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > cap) {
+        await reader.cancel().catch(() => undefined);
+        return "too_big";
+      }
+      chunks.push(next.value);
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return { text: new TextDecoder().decode(all) };
+}
 
 function retryAfterMs(header: string | null): number | undefined {
   if (!header) return undefined;
@@ -93,9 +154,11 @@ function retryAfterMs(header: string | null): number | undefined {
 }
 
 /** The `error` value of a 4xx body, only when it is one of the contract's known codes. */
-async function knownErrorCode(res: Response): Promise<string> {
+async function knownErrorCode(res: Response, signal: AbortSignal): Promise<string> {
   try {
-    const body = JSON.parse(await res.text()) as { error?: unknown };
+    const read = await readBodyCapped(res, signal, 64 * 1024);
+    if (read === "too_big") return "-";
+    const body = JSON.parse(read.text) as { error?: unknown };
     const code = body?.error;
     return typeof code === "string" && (FCP_ERROR_CODES as readonly string[]).includes(code)
       ? code
@@ -128,11 +191,19 @@ async function attemptOnce(
     return { kind: "transient" }; // network error, redirect refused, or the 15 s timeout
   }
   if (res.status === 200) {
+    if (!isJsonContentType(res.headers.get("content-type"))) {
+      await res.body?.cancel().catch(() => undefined);
+      return { kind: "transient", status: 200, badBody: true };
+    }
     let data: unknown;
     try {
-      data = JSON.parse(await res.text());
-    } catch {
-      return { kind: "transient", status: 200, badBody: true };
+      const body = await readBodyCapped(res, signal, FIELDCALL_MAX_BODY_BYTES);
+      if (body === "too_big") return { kind: "too_big" };
+      data = JSON.parse(body.text);
+    } catch (err) {
+      // a body that stopped because the signal fired is a timeout (transient); anything else is bad JSON
+      if (signal.aborted) return { kind: "transient" };
+      return { kind: "transient", status: 200, badBody: err instanceof SyntaxError };
     }
     const expires = res.headers.get("x-key-expires-at");
     return {
@@ -159,7 +230,7 @@ async function attemptOnce(
   };
   const code = known[res.status];
   if (res.status >= 400 && res.status < 500) {
-    console.warn(`[fieldcall] ${label} → ${res.status} code=${await knownErrorCode(res)}`);
+    console.warn(`[fieldcall] ${label} → ${res.status} code=${await knownErrorCode(res, signal)}`);
   }
   throw new FieldcallError(code ?? "unavailable", res.status);
 }
@@ -188,20 +259,39 @@ export async function fieldcallGet(
     label = `GET ${PAYLOAD_PATH_TEMPLATE}`;
   }
 
+  // One clock for the whole call (attempts, waits and body reads); the caller's signal is folded in
+  const overall = combineSignals([opts.signal], FIELDCALL_OVERALL_DEADLINE_MS);
+  try {
+    return await runWithRetries(url, label, config.key, overall.signal);
+  } finally {
+    overall.dispose();
+  }
+}
+
+async function runWithRetries(
+  url: string,
+  label: string,
+  key: string,
+  callSignal: AbortSignal,
+): Promise<FieldcallRaw> {
   let rateRetries = 0;
   let transientRetries = 0;
   let waitedMs = 0;
   for (;;) {
-    if (opts.signal?.aborted) throw new FieldcallError("unavailable");
-    const attemptSignal = combineSignals([opts.signal], FIELDCALL_REQUEST_TIMEOUT_MS);
+    if (callSignal.aborted) throw new FieldcallError("unavailable");
+    const attemptSignal = combineSignals([callSignal], FIELDCALL_REQUEST_TIMEOUT_MS);
     let attempt: Attempt;
     try {
-      attempt = await attemptOnce(url, config.key, attemptSignal.signal, label);
+      attempt = await attemptOnce(url, key, attemptSignal.signal, label);
     } finally {
       attemptSignal.dispose();
     }
     if (attempt.kind === "ok") return { data: attempt.data, keyExpiresAt: attempt.keyExpiresAt };
-    if (opts.signal?.aborted) throw new FieldcallError("unavailable");
+    if (callSignal.aborted) throw new FieldcallError("unavailable");
+    if (attempt.kind === "too_big") {
+      console.warn(`[fieldcall] ${label} → 200 (body over the size limit)`);
+      throw new FieldcallError("bad_response", 200);
+    }
 
     let waitMs: number | null = null;
     if (attempt.kind === "rate_limited" && rateRetries < RATE_LIMIT_WAITS_MS.length) {
@@ -219,7 +309,7 @@ export async function fieldcallGet(
     }
     console.warn(`[fieldcall] ${label} → ${status} (retry ${rateRetries + transientRetries})`);
     waitedMs += waitMs;
-    await waitFor(waitMs, opts.signal);
+    await waitFor(waitMs, callSignal);
   }
 }
 

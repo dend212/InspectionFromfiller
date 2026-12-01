@@ -232,7 +232,7 @@ describe("retries", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("a hung request is aborted at 15 s and retried once, then unavailable", async () => {
+  it("a hung request is aborted at 15 s and retried once; the 20 s overall deadline ends the second try", async () => {
     fetchMock.mockImplementation(
       (_u: string, init: RequestInit) =>
         new Promise((_res, rej) => {
@@ -243,7 +243,131 @@ describe("retries", () => {
     const r = await settle(listFieldcallJobs(NOW));
     expect(codeOf(r)).toBe("unavailable");
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(Date.now() - t0).toBe(15_000 + 1000 + 15_000);
+    expect(Date.now() - t0).toBe(20_000);
+  });
+
+  describe("response body limits (review item 7)", () => {
+    const CAP = 2 * 1024 * 1024;
+    const enc = new TextEncoder();
+    const jsonHeaders = { "content-type": "application/json" };
+
+    function stream(chunks: Uint8Array[], opts: { hang?: boolean; onCancel?: () => void } = {}) {
+      let i = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (i < chunks.length) {
+            controller.enqueue(chunks[i++]);
+            return undefined;
+          }
+          if (opts.hang) return new Promise<void>(() => {});
+          controller.close();
+          return undefined;
+        },
+        cancel() {
+          opts.onCancel?.();
+        },
+      });
+    }
+
+    it("a body that trickles in and never ends hits the 20 s deadline: unavailable, no hang", async () => {
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(stream([enc.encode('{"schemaVersion":1,')], { hang: true }), {
+            status: 200,
+            headers: jsonHeaders,
+          }),
+      );
+      const t0 = Date.now();
+      const r = await settle(listFieldcallJobs(NOW));
+      expect(codeOf(r)).toBe("unavailable");
+      expect(Date.now() - t0).toBeLessThanOrEqual(20_000);
+    });
+
+    it("an oversized body (no content-length) is cut off at 2 MB: bad_response, stream cancelled, one request", async () => {
+      let cancelled = false;
+      const chunk = new Uint8Array(1024 * 1024).fill(32);
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(
+            stream([chunk, chunk, chunk, chunk], { onCancel: () => (cancelled = true) }),
+            {
+              status: 200,
+              headers: jsonHeaders,
+            },
+          ),
+      );
+      const r = await settle(listFieldcallJobs(NOW));
+      expect(codeOf(r)).toBe("bad_response");
+      expect(cancelled).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("a content-length over 2 MB is refused and the body is cancelled unread", async () => {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      });
+      fetchMock.mockResolvedValue(
+        new Response(body, {
+          status: 200,
+          headers: { ...jsonHeaders, "content-length": String(CAP + 1) },
+        }),
+      );
+      const r = await settle(listFieldcallJobs(NOW));
+      expect(codeOf(r)).toBe("bad_response");
+      expect(cancelled).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("a body of exactly 2 MB is accepted, one byte more is not", async () => {
+      const base = JSON.stringify(listResponse());
+      const padded = (n: number) => base + " ".repeat(n - enc.encode(base).length);
+      fetchMock.mockResolvedValueOnce(
+        new Response(padded(CAP), { status: 200, headers: jsonHeaders }),
+      );
+      const ok = await settle(listFieldcallJobs(NOW));
+      expect(ok.ok).toBe(true);
+      fetchMock.mockResolvedValue(
+        new Response(padded(CAP + 1), { status: 200, headers: jsonHeaders }),
+      );
+      expect(codeOf(await settle(listFieldcallJobs(NOW)))).toBe("bad_response");
+    });
+
+    it.each([
+      "text/html",
+      "text/plain; charset=utf-8",
+      "application/xml",
+      "",
+    ])("a 200 with content type %j is bad_response", async (ct) => {
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(JSON.stringify(listResponse()), {
+            status: 200,
+            headers: ct ? { "content-type": ct } : {},
+          }),
+      );
+      const r = await settle(listFieldcallJobs(NOW));
+      expect(codeOf(r)).toBe("bad_response");
+    });
+
+    it.each([
+      "application/json",
+      "application/json; charset=utf-8",
+      "Application/JSON",
+      "application/problem+json",
+    ])("a 200 with content type %j is accepted", async (ct) => {
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(JSON.stringify(listResponse()), {
+            status: 200,
+            headers: { "content-type": ct },
+          }),
+      );
+      const r = await settle(listFieldcallJobs(NOW));
+      expect(r.ok).toBe(true);
+    });
   });
 
   it("a caller abort ends the call as unavailable", async () => {
