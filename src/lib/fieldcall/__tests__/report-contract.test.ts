@@ -45,4 +45,11 @@ describe("FieldCall report contract", () => {
       expect(FCP_ERROR_CODES).toContain(fixture.error);
     }
   });
+  it("accepts the refreshed cancelled-job error fixture", () => {
+    const error = JSON.parse(
+      readFileSync("src/lib/fieldcall/__tests__/fixtures/report-error-409.json", "utf8"),
+    );
+    expect(error.error).toBe("job_cancelled");
+    expect(FCP_ERROR_CODES).toContain(error.error);
+  });
 });
