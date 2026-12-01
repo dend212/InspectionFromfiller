@@ -4,8 +4,27 @@ import type { PhotoCopyResult } from "./photos";
 export const MAX_IMPORT_ISSUES = 100;
 
 /**
- * Pure. Applies photo copy results to an issue list: issues for the photos in `results` are
- * dropped (a copied photo needs none, a failed one gets its newest reason), failures are appended
+ * Photo issues a copy attempt can settle: its own failure reasons, plus the two FieldCall statuses
+ * ("rejected", "missing") that a fresh photo target supersedes. Everything else is a fact about the
+ * job that a copy does not change ("same photo for both baffles", "photo not taken") and is kept.
+ */
+const REPLACED_BY_A_COPY_RESULT: ReadonlySet<string> = new Set([
+  "rejected",
+  "missing",
+  "bad_url",
+  "expired",
+  "fetch_failed",
+  "too_large",
+  "heic_unsupported",
+  "unsupported_format",
+  "undecodable",
+  "store_failed",
+]);
+
+/**
+ * Pure. Applies photo copy results to an issue list: copy-outcome issues for the photos in
+ * `results` are dropped (a copied photo needs none, a failed one gets its newest reason; notes like
+ * "same photo for both baffles" and "not taken" stay), failures are appended
  * once per (key, reason), and the list is capped. Shared by the import route and the DB update.
  */
 export function applyPhotoResults(
@@ -15,7 +34,13 @@ export function applyPhotoResults(
 ): FieldcallImportIssue[] {
   const touched = new Set<string>(results.map((r) => r.key));
   const next = issues.filter(
-    (i) => !(i.kind === "photo" && i.key !== undefined && touched.has(i.key)),
+    (i) =>
+      !(
+        i.kind === "photo" &&
+        i.key !== undefined &&
+        touched.has(i.key) &&
+        REPLACED_BY_A_COPY_RESULT.has(i.reason ?? "")
+      ),
   );
   for (const r of results) {
     if (r.status !== "failed" || !r.reason) continue;
