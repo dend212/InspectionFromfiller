@@ -397,4 +397,25 @@ describe("report sync", () => {
     expect(signed).toHaveBeenCalledWith(row.finalizedPdfPath, 600);
     expect(deps.put.mock.calls[0][1].pdf.url).not.toBe(deps.put.mock.calls[1][1].pdf.url);
   });
+  it("persists success when the sync budget has just elapsed", async () => {
+    const deps = setup();
+    let now = 0;
+    deps.now = () => now;
+    deps.put.mockImplementation(async () => {
+      now = 100000;
+      return { pdf: "stored", alreadySent: false, reportSentAt: "2026-01-01T00:00:00Z" };
+    });
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 120000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "done", error: null });
+    expect(deps.persist).toHaveBeenCalledOnce();
+  });
 });

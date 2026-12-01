@@ -130,8 +130,12 @@ export async function syncReportToFieldcall(
   const d = { ...defaults, ...overrides };
   const end = Math.min(input.deadline, d.now() + SYNC_BUDGET_MS);
   // Leave a small window for the guarded status write after a stalled dependency.
-  const bounded = async <T>(work: () => Promise<T>, reserveMs = 1_000): Promise<T> => {
-    const remaining = end - d.now() - reserveMs;
+  const bounded = async <T>(
+    work: () => Promise<T>,
+    reserveMs = 1_000,
+    deadline = end,
+  ): Promise<T> => {
+    const remaining = deadline - d.now() - reserveMs;
     if (remaining <= 0) throw new FieldcallError("unavailable");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -148,7 +152,11 @@ export async function syncReportToFieldcall(
   const finish = async (outcome: SyncOutcome) => {
     try {
       if (
-        !(await bounded(() => d.persist(input.inspectionId, input.expectedCompletedAt, outcome), 0))
+        !(await bounded(
+          () => d.persist(input.inspectionId, input.expectedCompletedAt, outcome),
+          0,
+          input.deadline,
+        ))
       )
         console.info(`[fieldcall-report] inspection=${input.inspectionId} result=superseded`);
     } catch {
