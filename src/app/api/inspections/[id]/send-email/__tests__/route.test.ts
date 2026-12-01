@@ -636,4 +636,19 @@ describe("FieldCall payment gate", () => {
   ])("rejects invalid confirmation or send id", async (body) => {
     expect((await POST(makeRequest({ ...VALID_BODY, ...body }), makeParams())).status).toBe(400);
   });
+  it.each([
+    undefined,
+    "https://example.test/summary",
+  ])("does not schedule a linked sync when Resend returns no id", async (summaryUrl) => {
+    mockDbSelect.mockResolvedValue([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }]);
+    mockResendSend.mockResolvedValueOnce({ data: {}, error: null });
+    const response = await POST(
+      makeRequest({ ...VALID_BODY, summaryUrl, confirmUnpaid: true }),
+      makeParams(),
+    );
+    expect(response.status).toBe(502);
+    expect(mockDbInsert).not.toHaveBeenCalled();
+    expect(mockPending).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
 });

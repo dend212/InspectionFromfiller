@@ -290,4 +290,28 @@ describe("report sync", () => {
       spy.mockRestore();
     }
   });
+  it("uses new bytes after a new finalization and send", async () => {
+    const deps = setup();
+    const edited = new TextEncoder().encode("%PDF-edited");
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: completedAt,
+        deadline: 100000,
+      },
+      deps,
+    );
+    deps.download.mockResolvedValue(edited);
+    const updated = new Date("2026-02-01T00:00:00Z");
+    deps.load.mockResolvedValue({ ...row, completedAt: updated });
+    await syncReportToFieldcall(
+      { inspectionId: id, sentByName: "Office", expectedCompletedAt: updated, deadline: 100000 },
+      deps,
+    );
+    expect(deps.put.mock.calls[1][1].pdf.sha256).toBe(
+      createHash("sha256").update(edited).digest("hex"),
+    );
+    expect(deps.put.mock.calls[1][1].pdf.sha256).not.toBe(deps.put.mock.calls[0][1].pdf.sha256);
+  });
 });
