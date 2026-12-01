@@ -1,8 +1,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { inspections, profiles, userRoles } from "@/lib/db/schema";
-import type { FieldcallImportIssue, FieldcallPhotoReason } from "@/types/fieldcall-import";
+import type { FieldcallImportIssue } from "@/types/fieldcall-import";
 import { isUuid } from "./ids";
+import { applyPhotoResults } from "./photo-issues";
 import {
   type FieldcallPhotoRow,
   insertFieldcallPhotoRow as insertPhotoRow,
@@ -164,8 +165,6 @@ export async function loadLinkedInspection(id: string): Promise<LinkedInspection
   return row ?? null;
 }
 
-const MAX_ISSUES = 100;
-
 /**
  * After a photo copy or retry: issues for photos now copied (or already there) are removed,
  * a failed photo replaces its older issue, and the list is capped. Runs in one transaction with
@@ -184,20 +183,10 @@ export async function replacePhotoIssues(
       .where(eq(inspections.id, inspectionId))
       .limit(1);
     if (!row) return;
-    const touched = new Set<string>(results.map((r) => r.key));
-    const kept = (row.issues ?? []).filter(
-      (i) => !(i.kind === "photo" && i.key !== undefined && touched.has(i.key)),
-    );
-    const next = [...kept];
-    for (const r of results) {
-      if (r.status !== "failed" || !r.reason) continue;
-      const reason: FieldcallPhotoReason = r.reason;
-      if (next.some((i) => i.kind === "photo" && i.key === r.key && i.reason === reason)) continue;
-      next.push({ kind: "photo", key: r.key, reason, at: now });
-    }
+    const next = applyPhotoResults(row.issues ?? [], results, now);
     await tx
       .update(inspections)
-      .set({ fcpImportIssues: next.slice(0, MAX_ISSUES) })
+      .set({ fcpImportIssues: next })
       .where(eq(inspections.id, inspectionId));
   });
 }

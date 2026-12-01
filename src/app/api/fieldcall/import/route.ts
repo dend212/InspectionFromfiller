@@ -1,0 +1,301 @@
+import { after, NextResponse } from "next/server";
+import { z } from "zod";
+import { getFieldcallPayload } from "@/lib/fieldcall/client";
+import { getFieldcallConfig } from "@/lib/fieldcall/config";
+import { FieldcallError } from "@/lib/fieldcall/errors";
+import { UUID_RE } from "@/lib/fieldcall/ids";
+import {
+  type FcpLinkedRow,
+  findInspectionsByFcpJobIds,
+  insertFieldcallInspection,
+  loadProfile,
+  replacePhotoIssues,
+  resolveInspector,
+} from "@/lib/fieldcall/import-store";
+import { chooseInspector, isOnJob } from "@/lib/fieldcall/inspector";
+import { countFilled, mapFieldcallJob, photoTargetsOf } from "@/lib/fieldcall/map-job";
+import { applyPhotoResults } from "@/lib/fieldcall/photo-issues";
+import { retryFieldcallPhotos } from "@/lib/fieldcall/photo-retry";
+import {
+  copyFieldcallPhotos,
+  createPhotoCopyDeps,
+  type PhotoCopyResult,
+} from "@/lib/fieldcall/photos";
+import { requireFieldcallImporter } from "@/lib/fieldcall/route-auth";
+import {
+  errorResponse,
+  fieldcallErrorResponse,
+  internalErrorResponse,
+} from "@/lib/fieldcall/route-errors";
+import { assertImportSchemas, assertImportTokens } from "@/lib/fieldcall/token-guard";
+import { logDbError } from "@/lib/log-db-error";
+import { isUniqueViolation } from "@/lib/prefill/db-errors";
+import { runPrefill } from "@/lib/prefill/run-prefill";
+import { createRun } from "@/lib/prefill/run-store";
+import { sanitizeProvenance } from "@/lib/prefill/sanitize-provenance";
+import type {
+  FieldcallImportCreated,
+  FieldcallImportExisting,
+  FieldcallImporterRole,
+  FieldcallImportIssue,
+} from "@/types/fieldcall-import";
+
+// Photos are copied before the answer (up to 20 s each, in parallel); the prefill run continues in after()
+export const maxDuration = 120;
+
+// Not exported: a route module may only export Next.js route fields
+const importBodySchema = z.strictObject({
+  jobId: z.string().regex(UUID_RE),
+  inspectorId: z.string().regex(UUID_RE).optional(),
+});
+
+const SCOPE = "fieldcall-import";
+
+/** A job number goes into a log line only when it looks like one */
+const logJob = (n: string | null | undefined): string =>
+  n && /^[A-Za-z0-9._-]{1,40}$/.test(n) ? n : "-";
+
+/** 200 when the caller may open it (checkInspectionAccess rule), else 409 with no id */
+function existingResponse(link: FcpLinkedRow, userId: string, role: FieldcallImporterRole) {
+  const canOpen = link.inspectorId === userId || role === "admin" || role === "office_staff";
+  if (!canOpen) {
+    return errorResponse(
+      409,
+      "already_imported",
+      "This FieldCall job was already imported by another inspector.",
+    );
+  }
+  if (link.status === "draft") {
+    // Photos that are missing get another try after the answer is sent (decision 9)
+    after(() =>
+      retryFieldcallPhotos({ id: link.id, fcpJobId: link.fcpJobId, fcpJobNumber: null }).then(
+        () => undefined,
+        (err: unknown) => {
+          console.error(
+            `[${SCOPE}] photo retry failed reason=${err instanceof Error ? err.name : "unknown"}`,
+          );
+        },
+      ),
+    );
+  }
+  return NextResponse.json<FieldcallImportExisting>(
+    { inspectionId: link.id, existing: true, status: link.status },
+    { status: 200, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+/**
+ * POST /api/fieldcall/import  { jobId, inspectorId? }
+ * Creates a draft from a finished FieldCall ADEQ job. Order matters: role (session) → body →
+ * existing draft → inspector → FieldCall → field-tech scope → map + safety guard → one INSERT
+ * (the unique fcp_job_id index makes a double click or a second tab harmless) → photos → prefill.
+ * Nothing is written before the checks pass. DB errors are logged with logDbError only.
+ */
+export async function POST(request: Request) {
+  const auth = await requireFieldcallImporter();
+  if (!auth.ok) return auth.response;
+  const { user, role } = auth;
+
+  const raw: unknown = await request.json().catch(() => null);
+  const parsed = importBodySchema.safeParse(raw);
+  if (!parsed.success) {
+    return errorResponse(
+      400,
+      "invalid_request",
+      "Something was wrong with that request. Reload the page and try again.",
+    );
+  }
+  const { jobId, inspectorId: requestedId } = parsed.data;
+  let jobNumber: string | null = null;
+
+  try {
+    // 1. Already imported? Answered before any FieldCall call
+    const before = await findInspectionsByFcpJobIds([jobId]);
+    if (before[0]) return existingResponse(before[0], user.id, role);
+
+    // 2. Inspector of record (all of this before FieldCall is called)
+    const defaultInspectorId = getFieldcallConfig()?.defaultInspectorId ?? null;
+    const choice = chooseInspector({ role, userId: user.id, requestedId, defaultInspectorId });
+    if (choice.kind === "not_allowed") {
+      return errorResponse(
+        400,
+        "invalid_request",
+        "Something was wrong with that request. Reload the page and try again.",
+      );
+    }
+    if (choice.kind === "required") {
+      return errorResponse(422, "inspector_required", "Choose the inspector of record.");
+    }
+    const profile =
+      choice.kind === "self" || role === "field_tech" ? await loadProfile(user.id) : null;
+    let inspector: { id: string; fullName: string };
+    if (choice.kind === "chosen") {
+      const resolved = await resolveInspector(choice.id, defaultInspectorId);
+      if (!resolved) {
+        return errorResponse(
+          422,
+          "inspector_invalid",
+          "That person can't be the inspector of record.",
+        );
+      }
+      inspector = resolved;
+    } else {
+      inspector = {
+        id: user.id,
+        fullName: profile?.fullName ?? user.user_metadata?.full_name ?? "",
+      };
+    }
+
+    // 3. The job itself. Nothing has been written yet
+    let result: Awaited<ReturnType<typeof getFieldcallPayload>>;
+    try {
+      result = await getFieldcallPayload(jobId);
+    } catch (err) {
+      if (err instanceof FieldcallError) return fieldcallErrorResponse(err, "import");
+      throw err;
+    }
+    const header = result.kind === "full" ? result.payload : result.header;
+    jobNumber = header.job.number;
+
+    // 4. A field tech may only import a job they were on
+    if (role === "field_tech" && !isOnJob(profile?.email ?? null, header.techs)) {
+      return errorResponse(403, "not_on_job", "You weren't on this job in FieldCall.");
+    }
+
+    // 5. Map, then the safety guard. Any failure here inserts nothing
+    const now = new Date().toISOString();
+    let plan: ReturnType<typeof mapFieldcallJob>;
+    try {
+      plan = assertImportTokens(
+        mapFieldcallJob(result, { inspectorName: inspector.fullName, importerRole: role, now }),
+        now,
+      );
+      const { map, dropped } = sanitizeProvenance(plan.fieldProvenance);
+      plan.fieldProvenance = map;
+      for (const path of dropped) {
+        const issue: FieldcallImportIssue = {
+          kind: "token_rejected",
+          key: path.slice(0, 120),
+          reason: "invalid_provenance",
+          at: now,
+        };
+        plan.issues.push(issue);
+      }
+      assertImportSchemas(plan);
+    } catch {
+      console.error(`[${SCOPE}] guard failed job=${logJob(jobNumber)}`);
+      return internalErrorResponse();
+    }
+
+    // 6. The one INSERT. The unique index on fcp_job_id decides a race
+    let inspectionId: string;
+    try {
+      inspectionId = await insertFieldcallInspection({
+        inspectorId: inspector.id,
+        status: "draft",
+        formData: plan.formData,
+        fieldProvenance: plan.fieldProvenance,
+        facilityAddress: plan.columns.facilityAddress,
+        facilityCity: plan.columns.facilityCity,
+        facilityZip: plan.columns.facilityZip,
+        facilityCounty: null,
+        facilityName: null,
+        customerEmail: role === "field_tech" ? null : plan.columns.customerEmail,
+        // Left null: the wizard's first autosave fills it
+        customerName: null,
+        // The prefill run sets it
+        apn: null,
+        fcpJobId: plan.columns.fcpJobId,
+        fcpJobNumber: plan.columns.fcpJobNumber,
+        fcpImportIssues: plan.issues,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        const winner = await findInspectionsByFcpJobIds([jobId]);
+        if (winner[0]) return existingResponse(winner[0], user.id, role);
+      }
+      logDbError("insert", err, {}, SCOPE);
+      return internalErrorResponse();
+    }
+
+    // 7. Photos. The draft already exists, so nothing here can lose it
+    const targets = plan.photoTargets;
+    let photoResults: PhotoCopyResult[] = [];
+    if (targets.length > 0) {
+      try {
+        photoResults = await copyFieldcallPhotos(
+          {
+            inspectionId,
+            jobNumber: plan.columns.fcpJobNumber,
+            inspectionDate: header.job.inspectionDate,
+            techShortNames: plan.techShortNames,
+            targets,
+          },
+          createPhotoCopyDeps({
+            refetchPhoto: async (key) => {
+              const fresh = await getFieldcallPayload(jobId);
+              return photoTargetsOf(fresh).find((t) => t.key === key)?.photo ?? null;
+            },
+          }),
+        );
+      } catch (err) {
+        console.error(
+          `[${SCOPE}] photo copy failed job=${logJob(jobNumber)} reason=${err instanceof Error ? err.name : "unknown"}`,
+        );
+        photoResults = targets.map((t) => ({
+          key: t.key,
+          status: "failed",
+          reason: "store_failed",
+        }));
+      }
+      try {
+        await replacePhotoIssues(inspectionId, photoResults, now);
+      } catch (err) {
+        logDbError("photo_issues", err, {}, SCOPE);
+      }
+    }
+    const finalIssues = applyPhotoResults(plan.issues, photoResults, now);
+    const copied = photoResults.filter((r) => r.status !== "failed").length;
+    const failed = photoResults.filter((r) => r.status === "failed").length;
+
+    // 8. Address-driven prefill (permits, assessor), continued after the answer is sent
+    let prefill: FieldcallImportCreated["prefill"];
+    if (!plan.prefillInput) {
+      prefill = { status: "skipped", reason: "address_unparseable" };
+    } else {
+      try {
+        const runId = await createRun({
+          inspectionId,
+          trigger: "fieldcall_import",
+          input: plan.prefillInput,
+          createdBy: user.id,
+        });
+        after(() => runPrefill(runId));
+        prefill = { status: "started", runId };
+      } catch (err) {
+        logDbError("create_run", err, {}, SCOPE);
+        prefill = { status: "failed" };
+      }
+    }
+
+    const filled = countFilled(plan);
+    console.info(
+      `[${SCOPE}] imported job=${logJob(jobNumber)} filled=${filled} photos=${copied}/${targets.length} issues=${finalIssues.length}`,
+    );
+    return NextResponse.json<FieldcallImportCreated>(
+      {
+        inspectionId,
+        existing: false,
+        jobNumber: plan.columns.fcpJobNumber,
+        filled,
+        photos: { copied, failed },
+        issues: finalIssues.length,
+        prefill,
+      },
+      { status: 201, headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    logDbError("import", err, {}, SCOPE);
+    return internalErrorResponse();
+  }
+}
