@@ -290,9 +290,9 @@ export const fcpReportStatusSchema = z.strictObject({
   balanceCents: z.number().int().nullable(),
   sentAt: z.string().nullable(),
 });
-export const fcpReportPutResponseSchema = z.strictObject({
+export const fcpReportPutResponseSchema = z.object({
   reportSentAt: z.string().refine((s) => !Number.isNaN(Date.parse(s))),
-  alreadySent: z.boolean(),
+  alreadySent: z.boolean().optional(),
   pdf: z.enum(["stored", "too_large"]),
 });
 export type FcpReportStatus = z.infer<typeof fcpReportStatusSchema>;

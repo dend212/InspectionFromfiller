@@ -24,7 +24,11 @@ describe("FieldCall report contract", () => {
         readFileSync(`src/lib/fieldcall/__tests__/fixtures/${name}.json`, "utf8"),
       );
       expect(() => parse(fixture)).not.toThrow();
-      expect(() => parse({ ...fixture, extra: true })).toThrow();
+      if (name === "report-get") expect(() => parse({ ...fixture, extra: true })).toThrow();
+      else
+        expect(() =>
+          parse({ reportSentAt: fixture.reportSentAt, pdf: fixture.pdf, extra: true }),
+        ).not.toThrow();
       const missing = { ...fixture };
       delete missing[name === "report-get" ? "payment" : "pdf"];
       expect(() => parse(missing)).toThrow();
