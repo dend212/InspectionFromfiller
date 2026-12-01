@@ -77,7 +77,12 @@ function existingResponse(link: FcpLinkedRow, userId: string, role: FieldcallImp
     takeToken(`fieldcall-photos:${userId}`, { max: 10, windowMs: 60_000 }).ok;
   if (retryAllowed) {
     after(() =>
-      retryFieldcallPhotos({ id: link.id, fcpJobId: link.fcpJobId, fcpJobNumber: null }).then(
+      retryFieldcallPhotos({
+        id: link.id,
+        fcpJobId: link.fcpJobId,
+        fcpJobNumber: link.fcpJobNumber,
+        importIssues: link.importIssues,
+      }).then(
         () => undefined,
         (err: unknown) => {
           console.error(

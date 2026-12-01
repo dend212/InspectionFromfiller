@@ -285,7 +285,7 @@ describe("rate limits", () => {
 
 describe("a job that was already imported", () => {
   const link = (inspectorId: string, status = "draft") => [
-    { id: "insp-9", inspectorId, status, fcpJobId: JOB_ID },
+    { id: "insp-9", inspectorId, status, fcpJobId: JOB_ID, fcpJobNumber: null, importIssues: [] },
   ];
   it("own draft: 200 existing, photos retried afterwards, no FieldCall call before answering", async () => {
     h.getUserRole.mockResolvedValue("field_tech");
@@ -297,7 +297,35 @@ describe("a job that was already imported", () => {
     expect(h.insert).not.toHaveBeenCalled();
     expect(h.after).toHaveBeenCalledTimes(1);
     await h.after.mock.calls[0][0]();
-    expect(h.retry).toHaveBeenCalledWith({ id: "insp-9", fcpJobId: JOB_ID, fcpJobNumber: null });
+    expect(h.retry).toHaveBeenCalledWith({
+      id: "insp-9",
+      fcpJobId: JOB_ID,
+      fcpJobNumber: null,
+      importIssues: [],
+    });
+  });
+  it("passes the stored 'still copying' markers and job number to the retry so they get settled", async () => {
+    const markers = [
+      { kind: "photo", key: "inlet-baffle", reason: "still_copying", at: "2026-12-01T09:00:00Z" },
+    ];
+    h.find.mockResolvedValue([
+      {
+        id: "insp-9",
+        inspectorId: USER.id,
+        status: "draft",
+        fcpJobId: JOB_ID,
+        fcpJobNumber: "J260176",
+        importIssues: markers,
+      },
+    ]);
+    await POST(post({ jobId: JOB_ID }));
+    await h.after.mock.calls[0][0]();
+    expect(h.retry).toHaveBeenCalledWith({
+      id: "insp-9",
+      fcpJobId: JOB_ID,
+      fcpJobNumber: "J260176",
+      importIssues: markers,
+    });
   });
   it("a failing retry is logged by class only and never breaks anything", async () => {
     h.find.mockResolvedValue(link("someone-else"));

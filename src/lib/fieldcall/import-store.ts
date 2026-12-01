@@ -23,6 +23,9 @@ export interface FcpLinkedRow {
   inspectorId: string;
   status: string;
   fcpJobId: string;
+  fcpJobNumber: string | null;
+  /** The stored issue list, so a repeat import can settle "still copying" photo markers */
+  importIssues: FieldcallImportIssue[];
 }
 
 export async function findInspectionsByFcpJobIds(ids: readonly string[]): Promise<FcpLinkedRow[]> {
@@ -34,6 +37,8 @@ export async function findInspectionsByFcpJobIds(ids: readonly string[]): Promis
       inspectorId: inspections.inspectorId,
       status: inspections.status,
       fcpJobId: inspections.fcpJobId,
+      fcpJobNumber: inspections.fcpJobNumber,
+      importIssues: inspections.fcpImportIssues,
     })
     .from(inspections)
     .where(inArray(inspections.fcpJobId, unique));
