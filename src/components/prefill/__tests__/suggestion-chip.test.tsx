@@ -455,7 +455,7 @@ describe("SecondarySuggestionChip (Workiz)", () => {
     expect(chip).not.toBeNull();
     expect(chip.className).toContain("border-pink-300");
     expect(within(chip).getByText("Suggested: Private Well · 85% · Workiz job #4696 · Water Source")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Accept suggestion from Workiz: Private Well" }));
+    await user.click(screen.getByRole("button", { name: "Accept suggestion from Workiz (legacy): Private Well" }));
     expect(formRef.current?.getValues(WATER)).toBe("private_well");
     expect(document.querySelector('[data-slot="secondary-suggestion-chip"]')).toBeNull();
   });
@@ -482,7 +482,7 @@ describe("SecondarySuggestionChip (Workiz)", () => {
         <SecondarySuggestionChip fieldPath={WATER} />
       </Harness>,
     );
-    await user.click(screen.getByRole("button", { name: "Dismiss Workiz suggestion" }));
+    await user.click(screen.getByRole("button", { name: "Dismiss Workiz (legacy) suggestion" }));
     expect(document.querySelector('[data-slot="secondary-suggestion-chip"]')).toBeNull();
   });
 
@@ -493,7 +493,30 @@ describe("SecondarySuggestionChip (Workiz)", () => {
       </Harness>,
     );
     expect(screen.getByRole("button", { name: /Accept suggestion from Workiz/ })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Dismiss Workiz suggestion" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss Workiz (legacy) suggestion" })).toBeNull();
+  });
+
+  it("a FieldCall secondary chip is teal and dismisses with its own label", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={{
+          [`secondary.${WATER}`]: {
+            ...SECONDARY,
+            source: "fieldcall",
+            confidence: 0.6,
+            explanation: "FieldCall customer (J260176).",
+          },
+        }}
+        withFormProvider
+      >
+        <SecondarySuggestionChip fieldPath={WATER} />
+      </Harness>,
+    );
+    const chip = document.querySelector('[data-slot="secondary-suggestion-chip"]') as HTMLElement;
+    expect(chip.className).toContain("border-teal-300");
+    await user.click(screen.getByRole("button", { name: "Dismiss FieldCall suggestion" }));
+    expect(document.querySelector('[data-slot="secondary-suggestion-chip"]')).toBeNull();
   });
 
   it("renders nothing without a secondary entry", () => {

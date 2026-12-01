@@ -1,4 +1,5 @@
 import {
+  BAFFLE_CONDITIONS,
   CAPACITY_BASIS_OPTIONS,
   CONDITION_OPTIONS,
   DESIGN_FLOW_BASIS,
@@ -67,6 +68,9 @@ const FIELD_VALUE_LABELS: Record<string, readonly LabelOption[]> = {
   "facilityInfo.septicTankCondition": CONDITION_OPTIONS,
   "facilityInfo.disposalWorksCondition": CONDITION_OPTIONS,
   "septicTank.tanks.*.effluentFilterPresent": EFFLUENT_FILTER_LABELS,
+  "septicTank.tanks.*.inletBaffleCondition": BAFFLE_CONDITIONS,
+  "septicTank.tanks.*.outletBaffleCondition": BAFFLE_CONDITIONS,
+  "septicTank.tanksPumped": YES_NO_LABELS,
   "disposalWorks.hydraulicLoadTestPerformed": YES_NO_LABELS,
 };
 

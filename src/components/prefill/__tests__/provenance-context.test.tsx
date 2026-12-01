@@ -729,3 +729,45 @@ describe("secondary (Workiz) slot — spec §6.3 / §6.4", () => {
     expect(() => NOOP_PROVENANCE.dismissSecondary("x")).not.toThrow();
   });
 });
+
+describe("parked on-site FieldCall answer", () => {
+  const FIELD = "septicTank.tanks.0.tankCapacity";
+  const onsite = entry({
+    source: "fieldcall",
+    value: "1000",
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+  });
+  const parked = {
+    ...entry({ source: "permit", state: "suggested", value: "1500", confidence: 1 }),
+    prior: onsite,
+  };
+  const tank = { ...createEmptyTank(), tankCapacity: "1000" };
+
+  it("dismiss restores the on-site entry verbatim and keeps the form value", () => {
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(FIELD), {
+      wrapper: makeWrapper({ formRef, tanks: [tank], initial: { [FIELD]: parked } }),
+    });
+    act(() => result.current.dismissSuggestion(FIELD));
+    expect(result.current.entry).toEqual(onsite);
+    expect(formRef.current?.getValues(FIELD as never)).toBe("1000");
+  });
+
+  it("accept writes the permit value as a plain prefilled permit entry with no prior", () => {
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(FIELD), {
+      wrapper: makeWrapper({ formRef, tanks: [tank], initial: { [FIELD]: parked } }),
+    });
+    act(() => result.current.acceptSuggestion(FIELD));
+    expect(formRef.current?.getValues(FIELD as never)).toBe("1500");
+    expect(result.current.entry).toMatchObject({
+      state: "prefilled",
+      source: "permit",
+      value: "1500",
+    });
+    expect(result.current.entry?.prior).toBeUndefined();
+    expect(result.current.entry?.recordId).toBeUndefined();
+  });
+});

@@ -301,3 +301,113 @@ describe("ProvenanceBadge", () => {
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 });
+
+describe("ProvenanceBadge: FieldCall on-site answers", () => {
+  const ONSITE: ProvenanceEntry = {
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: "1000",
+    confidence: 1,
+    explanation:
+      "From the FieldCall on-site checklist, last answered by Mike Ruiz on Dec 11, 10:42 AM (J260176)",
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+    sourceUrl: "https://fcp.example.test/jobs/3f6ce4db-2fbc-4607-8cb6-69030e616d6b",
+    at: "2026-12-11T17:42:00.000Z",
+  };
+
+  it('shows "On site" for an on-site entry, with no percentage', () => {
+    renderBadge(ONSITE);
+    const badge = screen.getByRole("button", { name: /^On site\./ });
+    expect(badge).toHaveTextContent("On site");
+    expect(badge).not.toHaveTextContent("%");
+    expect(badge.querySelector("span")).toHaveClass("bg-teal-600");
+  });
+
+  it("aria-label starts with the on-site sentence", () => {
+    renderBadge(ONSITE);
+    expect(
+      screen.getByRole("button", { name: /^On site\. From the FieldCall on-site checklist/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("popover title is the on-site checklist, no confidence suffix, link to the job on https only", async () => {
+    const user = userEvent.setup();
+    renderBadge(ONSITE);
+    await user.click(screen.getByRole("button", { name: /^On site/ }));
+    expect(await screen.findByText("FieldCall on-site checklist")).toBeInTheDocument();
+    expect(screen.queryByText(/confidence/)).toBeNull();
+    const link = screen.getByRole("link", { name: /open job in fieldcall/i });
+    expect(link).toHaveAttribute("href", ONSITE.sourceUrl);
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("no link when the source URL is http or unsafe", async () => {
+    const user = userEvent.setup();
+    renderBadge({ ...ONSITE, sourceUrl: "http://fcp.example.test/jobs/x" });
+    await user.click(screen.getByRole("button", { name: /^On site/ }));
+    await screen.findByText("FieldCall on-site checklist");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("a parked on-site prior keeps the On site badge, without Verify or Clear", async () => {
+    const user = userEvent.setup();
+    const parked: ProvenanceEntry = {
+      source: "permit",
+      state: "suggested",
+      kind: "fill",
+      value: "1500",
+      confidence: 1,
+      explanation: "Permit OW-17-00474",
+      at: "2026-12-12T00:00:00.000Z",
+      prior: ONSITE,
+    };
+    renderBadge(parked);
+    const badge = screen.getByRole("button", { name: /^On site/ });
+    expect(badge).toHaveTextContent("On site");
+    await user.click(badge);
+    await screen.findByText("FieldCall on-site checklist");
+    expect(screen.getByText("1000")).toBeInTheDocument(); // the on-site value, not the permit's
+    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  });
+
+  it("a parked edited prior still shows no badge (unchanged behaviour)", () => {
+    const parked: ProvenanceEntry = {
+      ...ENTRY,
+      state: "suggested",
+      prior: { ...ENTRY, state: "edited" },
+    };
+    const { container } = renderBadge(parked);
+    expect(container.querySelector("button")).toBeNull();
+  });
+
+  it("a parked FieldCall header fact (no recordId) shows no badge", () => {
+    const parked: ProvenanceEntry = {
+      ...ENTRY,
+      state: "suggested",
+      prior: { ...ONSITE, recordId: undefined, state: "edited" },
+    };
+    const { container } = renderBadge(parked);
+    expect(container.querySelector("button")).toBeNull();
+  });
+
+  it("a FieldCall header fact (no recordId) shows 90% like any other source", () => {
+    renderBadge({
+      ...ONSITE,
+      recordId: undefined,
+      confidence: 0.9,
+      explanation: "FieldCall job J260176 · service address",
+    });
+    expect(
+      screen.getByRole("button", { name: /Prefilled from FieldCall, 90% confidence/ }),
+    ).toHaveTextContent("90%");
+  });
+
+  it("an edited on-site entry shows the normal edited badge", () => {
+    renderBadge({ ...ONSITE, state: "edited" });
+    expect(
+      screen.getByRole("button", { name: /Edited after prefill from FieldCall/ }),
+    ).toHaveTextContent("edited");
+  });
+});

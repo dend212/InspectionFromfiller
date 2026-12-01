@@ -711,3 +711,182 @@ describe("secondary (Workiz) slots — spec §6.2 / §6.3", () => {
     expect(provenance["secondary.facilityInfo.sellerName"]).toBe(SECONDARY_SELLER);
   });
 });
+
+describe("on-site FieldCall answers (spec 4.7)", () => {
+  const CAP = "septicTank.tanks.0.tankCapacity";
+  const BASIS = "septicTank.tanks.0.capacityBasis";
+  const ITEM = "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+  const onsite = (over: Partial<ProvenanceEntry> = {}): ProvenanceEntry => ({
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: "1000",
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: ITEM,
+    at: "2026-12-11T10:00:00.000Z",
+    ...over,
+  });
+  const tankForm = (cap = "1000", basis = "estimate") =>
+    form((d) => {
+      d.septicTank.tanks = [
+        { tankCapacity: cap, capacityBasis: basis } as InspectionFormData["septicTank"]["tanks"][0],
+      ];
+    });
+
+  it("1. a permit proposing the same value leaves entry and form untouched, no fill", () => {
+    const prov: FieldProvenance = { [CAP]: onsite() };
+    const { fills, provenance } = mergeProposals(
+      tankForm(),
+      prov,
+      [proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toEqual(onsite());
+  });
+
+  it("2. a permit proposing 1500 becomes a suggestion with the on-site entry as prior, no fill", () => {
+    const prov: FieldProvenance = { [CAP]: onsite() };
+    const { fills, provenance } = mergeProposals(
+      tankForm(),
+      prov,
+      [proposal(CAP, "1500", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toMatchObject({ state: "suggested", value: "1500", source: "permit" });
+    expect(provenance[CAP].prior).toEqual(onsite());
+  });
+
+  it("3. a later run proposing 1250 while parked keeps a single, un-nested prior", () => {
+    const prov: FieldProvenance = { [CAP]: onsite() };
+    const first = mergeProposals(tankForm(), prov, [proposal(CAP, "1500", 1)], OPTS);
+    const second = mergeProposals(tankForm(), first.provenance, [proposal(CAP, "1250", 1)], OPTS);
+    expect(second.fills).toEqual([]);
+    expect(second.provenance[CAP]).toMatchObject({ state: "suggested", value: "1250" });
+    expect(second.provenance[CAP].prior).toEqual(onsite());
+    expect((second.provenance[CAP].prior as ProvenanceEntry).prior).toBeUndefined();
+  });
+
+  it("4. a 0.5-confidence proposal also parks as a chip (the rule runs before the threshold)", () => {
+    const { fills, provenance } = mergeProposals(
+      tankForm(),
+      { [CAP]: onsite() },
+      [proposal(CAP, "1500", 0.5)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toMatchObject({ state: "suggested", value: "1500" });
+    expect(provenance[CAP].prior).toEqual(onsite());
+  });
+
+  it("5. a verified on-site entry drops the proposal", () => {
+    const prov: FieldProvenance = { [CAP]: onsite({ state: "verified" }) };
+    const { fills, provenance } = mergeProposals(
+      tankForm(),
+      prov,
+      [proposal(CAP, "1500", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toEqual(onsite({ state: "verified" }));
+  });
+
+  it("6. a FieldCall header fact (no recordId) is replaced by an assessor proposal at 1.0", () => {
+    const addr = "facilityInfo.facilityAddress";
+    const header = onsite({ value: "4821 E Cactus Rd", confidence: 0.9, recordId: undefined });
+    const f = form((d) => {
+      d.facilityInfo.facilityAddress = "4821 E Cactus Rd";
+    });
+    const { provenance } = mergeProposals(
+      f,
+      { [addr]: header },
+      [
+        proposal(addr, "4821 E Cactus Rd", 1, {
+          provenance: { source: "assessor", confidence: 1, explanation: "Assessor" },
+        }),
+      ],
+      OPTS,
+    );
+    expect(provenance[addr]).toMatchObject({
+      source: "assessor",
+      state: "prefilled",
+      confidence: 1,
+    });
+    expect(provenance[addr].prior).toBeUndefined();
+  });
+
+  it("7. capacityBasis estimate (on-site recordId) + permit_document becomes a chip with prior", () => {
+    const prov: FieldProvenance = { [BASIS]: onsite({ value: "estimate" }) };
+    const { fills, provenance } = mergeProposals(
+      tankForm(),
+      prov,
+      [proposal(BASIS, "permit_document", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[BASIS]).toMatchObject({ state: "suggested", value: "permit_document" });
+    expect(provenance[BASIS].prior).toEqual(onsite({ value: "estimate" }));
+  });
+
+  it("8. a warning proposal on a parked on-site path rides on the suggested entry", () => {
+    const parked = mergeProposals(
+      tankForm(),
+      { [CAP]: onsite() },
+      [proposal(CAP, "1500", 1)],
+      OPTS,
+    );
+    const warned = mergeProposals(
+      tankForm(),
+      parked.provenance,
+      [
+        {
+          fieldPath: CAP,
+          value: "",
+          kind: "warning",
+          provenance: { source: "permit", confidence: 1, explanation: "Check the size" },
+        },
+      ],
+      OPTS,
+    );
+    expect(warned.provenance[CAP]).toMatchObject({
+      state: "suggested",
+      value: "1500",
+      warning: "Check the size",
+    });
+    expect(warned.provenance[CAP].prior).toEqual(onsite());
+  });
+
+  it("an on-site warning-only entry (not a fill) is not protected", () => {
+    const warnOnly: ProvenanceEntry = {
+      source: "fieldcall",
+      state: "suggested",
+      kind: "warning",
+      value: "",
+      confidence: 1,
+      explanation: "Tech couldn't tell the water source on site",
+      at: NOW,
+    };
+    const path = "facilityInfo.waterSource";
+    const { fills, provenance } = mergeProposals(
+      form(),
+      { [path]: warnOnly },
+      [proposal(path, "municipal", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([{ fieldPath: path, value: "municipal" }]);
+    expect(provenance[path]).toMatchObject({ state: "prefilled", source: "permit" });
+  });
+
+  it("a fieldcall fill with a different recordId prefix is not protected (only fcp-item: counts)", () => {
+    const { provenance } = mergeProposals(
+      tankForm(),
+      { [CAP]: onsite({ recordId: "rec-9" }) },
+      [proposal(CAP, "1500", 1)],
+      OPTS,
+    );
+    // existing prefilled rule: confidence 1 > 1? no -> value differs -> suggest, but with no prior
+    expect(provenance[CAP].prior).toBeUndefined();
+  });
+});

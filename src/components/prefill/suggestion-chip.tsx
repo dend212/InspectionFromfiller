@@ -197,7 +197,7 @@ function SecondaryChipBody({
       fieldPath={fieldPath}
       readOnly={readOnly}
       slot="secondary-suggestion-chip"
-      dismissLabel="Dismiss Workiz suggestion"
+      dismissLabel={`Dismiss ${SOURCE_META[secondary.source].label} suggestion`}
       onAccept={() => acceptSecondary(fieldPath)}
       onDismiss={() => dismissSecondary(fieldPath)}
     />

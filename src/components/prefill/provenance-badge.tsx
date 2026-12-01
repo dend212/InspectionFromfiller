@@ -5,7 +5,12 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isSafeSourceUrl } from "@/lib/prefill/provenance-schema";
-import { EDITED_DOT_CLASS, SOURCE_META, VERIFIED_DOT_CLASS } from "@/lib/prefill/sources";
+import {
+  EDITED_DOT_CLASS,
+  isOnsiteEntry,
+  SOURCE_META,
+  VERIFIED_DOT_CLASS,
+} from "@/lib/prefill/sources";
 import type { ProvenanceEntry } from "@/lib/prefill/types";
 import { cn } from "@/lib/utils";
 import { confidencePercent, formatFieldValue } from "./format";
@@ -15,6 +20,7 @@ import { useProvenance } from "./provenance-context";
 export function badgeText(entry: ProvenanceEntry): string {
   if (entry.state === "verified") return "verified";
   if (entry.state === "edited") return "edited";
+  if (isOnsiteEntry(entry)) return "On site";
   return confidencePercent(entry.confidence);
 }
 
@@ -23,6 +29,7 @@ export function badgeAriaLabel(entry: ProvenanceEntry): string {
   const pct = confidencePercent(entry.confidence);
   if (entry.state === "verified") return `Verified. Prefilled from ${label}, ${pct} confidence`;
   if (entry.state === "edited") return `Edited after prefill from ${label}, ${pct} confidence`;
+  if (isOnsiteEntry(entry)) return `On site. ${entry.explanation}`;
   return `Prefilled from ${label}, ${pct} confidence`;
 }
 
@@ -36,9 +43,7 @@ export const BADGE_HOVER_CLOSE_DELAY_MS = 200;
 /** First tabbable control inside the popover card, for keyboard users who pin it open */
 function focusFirstTabbable(root: HTMLElement | null): void {
   root
-    ?.querySelector<HTMLElement>(
-      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-    )
+    ?.querySelector<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')
     ?.focus();
 }
 
@@ -102,13 +107,21 @@ export function ProvenanceBadge({ fieldPath }: ProvenanceBadgeProps) {
 
   React.useEffect(() => cancelClose, [cancelClose]);
 
-  if (!entry || entry.kind !== "fill" || entry.state === "suggested") return null;
+  // A permit/assessor value parked as a chip on top of an on-site answer: the answer stays
+  // badged (spec 4.7). Any other parked prior (an edited entry) keeps hiding the badge.
+  const parkedOnsite =
+    entry?.state === "suggested" &&
+    entry.prior?.state === "prefilled" &&
+    isOnsiteEntry(entry.prior);
+  const shown = parkedOnsite && entry?.prior ? (entry.prior as ProvenanceEntry) : entry;
+  if (!shown || shown.kind !== "fill" || shown.state === "suggested") return null;
 
-  const meta = SOURCE_META[entry.source];
+  const onsite = shown.state === "prefilled" && isOnsiteEntry(shown);
+  const meta = SOURCE_META[shown.source];
   const dotClass =
-    entry.state === "verified"
+    shown.state === "verified"
       ? VERIFIED_DOT_CLASS
-      : entry.state === "edited"
+      : shown.state === "edited"
         ? EDITED_DOT_CLASS
         : meta.dotClass;
 
@@ -140,9 +153,9 @@ export function ProvenanceBadge({ fieldPath }: ProvenanceBadgeProps) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={badgeAriaLabel(entry)}
+          aria-label={badgeAriaLabel(shown)}
           data-slot="provenance-badge"
-          data-provenance-state={entry.state}
+          data-provenance-state={shown.state}
           onClick={handleTriggerClick}
           onMouseEnter={peek}
           onMouseLeave={scheduleClose}
@@ -151,12 +164,12 @@ export function ProvenanceBadge({ fieldPath }: ProvenanceBadgeProps) {
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
             "hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            entry.state === "verified" && "text-emerald-700",
+            shown.state === "verified" && "text-emerald-700",
           )}
         >
           <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", dotClass)} />
-          {entry.state === "verified" && <Check className="h-3 w-3" aria-hidden="true" />}
-          {badgeText(entry)}
+          {shown.state === "verified" && <Check className="h-3 w-3" aria-hidden="true" />}
+          {badgeText(shown)}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -193,41 +206,45 @@ export function ProvenanceBadge({ fieldPath }: ProvenanceBadgeProps) {
         }}
       >
         <div>
-          <p className="font-medium">{meta.label}</p>
-          <p className="text-muted-foreground">{entry.explanation}</p>
+          <p className="font-medium">{onsite ? "FieldCall on-site checklist" : meta.label}</p>
+          <p className="text-muted-foreground">{shown.explanation}</p>
         </div>
         <p>
           <span className="text-muted-foreground">Value: </span>
-          <span className="font-medium">{formatFieldValue(fieldPath, entry.value)}</span>
-          <span className="text-muted-foreground">
-            {" "}
-            · {confidencePercent(entry.confidence)} confidence
-          </span>
+          <span className="font-medium">{formatFieldValue(fieldPath, shown.value)}</span>
+          {!onsite && (
+            <span className="text-muted-foreground">
+              {" "}
+              · {confidencePercent(shown.confidence)} confidence
+            </span>
+          )}
         </p>
-        {entry.evidence && (
+        {shown.evidence && (
           <blockquote className="border-l-2 pl-2 text-muted-foreground italic">
-            “{entry.evidence}”
+            “{shown.evidence}”
           </blockquote>
         )}
-        {entry.sourceUrl && isSafeSourceUrl(entry.sourceUrl) ? (
+        {shown.sourceUrl && isSafeSourceUrl(shown.sourceUrl) ? (
           <a
-            href={entry.sourceUrl}
+            href={shown.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-primary underline underline-offset-2"
           >
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            Open source{entry.page ? ` (p. ${entry.page})` : ""}
+            {onsite
+              ? "Open job in FieldCall"
+              : `Open source${shown.page ? ` (p. ${shown.page})` : ""}`}
           </a>
         ) : (
-          entry.page && <p className="text-muted-foreground">p. {entry.page}</p>
+          shown.page && <p className="text-muted-foreground">p. {shown.page}</p>
         )}
-        {!readOnly && (
+        {!readOnly && !parkedOnsite && (
           <div className="flex gap-2 pt-1">
             <Button
               type="button"
               size="sm"
-              disabled={entry.state === "verified"}
+              disabled={shown.state === "verified"}
               onClick={() => {
                 verify(fieldPath);
                 close();

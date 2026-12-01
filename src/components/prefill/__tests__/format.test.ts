@@ -85,3 +85,18 @@ describe("formatFieldValue", () => {
     expect(formatFieldValue("disposalWorks.hydraulicLoadTestPerformed", "no")).toBe("No");
   });
 });
+
+describe("formatFieldValue for FieldCall on-site paths", () => {
+  it("labels baffle conditions in constant order", () => {
+    expect(
+      formatFieldValue("septicTank.tanks.0.inletBaffleCondition", ["present", "not_operational"]),
+    ).toBe("Present, Not Operational");
+    expect(formatFieldValue("septicTank.tanks.1.outletBaffleCondition", ["not_determined"])).toBe(
+      "Not Determined",
+    );
+  });
+  it("labels tanksPumped", () => {
+    expect(formatFieldValue("septicTank.tanksPumped", "yes")).toBe("Yes");
+    expect(formatFieldValue("septicTank.tanksPumped", "no")).toBe("No");
+  });
+});

@@ -1,6 +1,7 @@
 import type { InspectionFormData } from "@/types/inspection";
-import { PREFILL_FILL_THRESHOLD } from "./types";
+import { isOnsiteEntry } from "./sources";
 import type { FieldProvenance, ProposedField, ProvenanceEntry } from "./types";
+import { PREFILL_FILL_THRESHOLD } from "./types";
 
 export interface MergeResult {
   /** Field paths whose value changed and must be `form.setValue`d */
@@ -62,6 +63,9 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
  *    otherwise the proposal becomes "suggested" with the edited entry kept in `prior` so
  *    dismissing the chip restores it. A later run replaces such a suggestion but carries
  *    the same `prior` forward (never nested) and treats it as the edited entry it stands for.
+ *  - existing "prefilled" on-site FieldCall answer (isOnsiteEntry) → treated exactly like an edited
+ *    entry: it is the tech's observation, so a later run may only park a different value as a
+ *    chip (before the confidence threshold: even a weak proposal parks, never fills)
  *  - kind "warning" → handled after every fill of the same merge (order-independent): when the
  *    path already carries a fill entry (prefilled / suggested / edited — from this merge or an
  *    earlier one) the warning text is attached to it as `warning`; otherwise a warning-only
@@ -114,7 +118,11 @@ export function mergeProposals(
     if (userEntry?.state === "verified") {
       continue;
     }
-    if (userEntry?.state === "edited") {
+    // An on-site FieldCall answer is the tech's observation: a later run may only suggest (spec 4.7)
+    if (
+      userEntry?.state === "edited" ||
+      (userEntry?.state === "prefilled" && isOnsiteEntry(userEntry))
+    ) {
       if (valuesEqual(current, proposal.value)) continue;
       next[fieldPath] = { ...base, state: "suggested", value: proposal.value, prior: userEntry };
       continue;

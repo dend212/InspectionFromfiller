@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { EDITED_DOT_CLASS, SOURCE_META, VERIFIED_DOT_CLASS } from "@/lib/prefill/sources";
+import {
+  EDITED_DOT_CLASS,
+  isOnsiteEntry,
+  ONSITE_RECORD_PREFIX,
+  onsiteRecordId,
+  SOURCE_META,
+  VERIFIED_DOT_CLASS,
+} from "@/lib/prefill/sources";
 import {
   emptyStages,
   MAX_PREFILL_RUNS_PER_HOUR,
@@ -35,7 +42,7 @@ describe("SOURCE_META", () => {
 
   it("has a pink Workiz source (distinct from blue/amber/violet/green and from destructive red)", () => {
     expect(SOURCE_META.workiz).toEqual({
-      label: "Workiz",
+      label: "Workiz (legacy)",
       dotClass: "bg-pink-500",
       accentClass: "border-pink-300 text-pink-900 bg-pink-50",
     });
@@ -69,5 +76,26 @@ describe("types helpers", () => {
   it("exposes the spec thresholds", () => {
     expect(PREFILL_FILL_THRESHOLD).toBe(0.75);
     expect(MAX_PREFILL_RUNS_PER_HOUR).toBe(3);
+  });
+});
+
+describe("isOnsiteEntry", () => {
+  const ITEM = "89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+  const base = { source: "fieldcall", kind: "fill", recordId: onsiteRecordId(ITEM) } as const;
+
+  it("builds the record id from the prefix and the item id", () => {
+    expect(ONSITE_RECORD_PREFIX).toBe("fcp-item:");
+    expect(onsiteRecordId(ITEM)).toBe(`fcp-item:${ITEM}`);
+  });
+  it("is true for a FieldCall fill carrying an fcp-item record id", () => {
+    expect(isOnsiteEntry(base)).toBe(true);
+  });
+  it("is false for a header fact (no recordId), a warning, another source, or nothing", () => {
+    expect(isOnsiteEntry({ source: "fieldcall", kind: "fill" })).toBe(false);
+    expect(isOnsiteEntry({ ...base, kind: "warning" })).toBe(false);
+    expect(isOnsiteEntry({ ...base, source: "permit" })).toBe(false);
+    expect(isOnsiteEntry({ ...base, recordId: "rec-1" })).toBe(false);
+    expect(isOnsiteEntry(undefined)).toBe(false);
+    expect(isOnsiteEntry(null)).toBe(false);
   });
 });

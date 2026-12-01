@@ -1,4 +1,4 @@
-import type { PrefillSource } from "./types";
+import type { PrefillSource, ProvenanceEntry } from "./types";
 
 export interface SourceMeta {
   label: string;
@@ -13,9 +13,25 @@ export const SOURCE_META: Record<PrefillSource, SourceMeta> = {
   permit: { label: "Permit records", dotClass: "bg-amber-500", accentClass: "border-amber-300 text-amber-900 bg-amber-50" },
   listing: { label: "Listing", dotClass: "bg-violet-500", accentClass: "border-violet-300 text-violet-900 bg-violet-50" },
   scan: { label: "Scanned form", dotClass: "bg-green-600", accentClass: "border-green-300 text-green-900 bg-green-50" },
-  workiz: { label: "Workiz", dotClass: "bg-pink-500", accentClass: "border-pink-300 text-pink-900 bg-pink-50" },
+  workiz: { label: "Workiz (legacy)", dotClass: "bg-pink-500", accentClass: "border-pink-300 text-pink-900 bg-pink-50" },
   fieldcall: { label: "FieldCall", dotClass: "bg-teal-600", accentClass: "border-teal-300 text-teal-900 bg-teal-50" },
 };
 
 export const EDITED_DOT_CLASS = "bg-gray-400";
 export const VERIFIED_DOT_CLASS = "bg-emerald-600";
+
+export const ONSITE_RECORD_PREFIX = "fcp-item:";
+export const onsiteRecordId = (itemId: string): string => `${ONSITE_RECORD_PREFIX}${itemId}`;
+
+/**
+ * An on-site FieldCall answer: the tech's own observation. Protected like a user edit (merge.ts:
+ * a later prefill run may only suggest a different value) and badged "On site". Header facts
+ * (address, ZIP, ...) carry no recordId and are deliberately not covered.
+ */
+export const isOnsiteEntry = (
+  e?: Pick<ProvenanceEntry, "source" | "kind" | "recordId"> | null,
+): boolean =>
+  !!e &&
+  e.source === "fieldcall" &&
+  e.kind === "fill" &&
+  !!e.recordId?.startsWith(ONSITE_RECORD_PREFIX);
