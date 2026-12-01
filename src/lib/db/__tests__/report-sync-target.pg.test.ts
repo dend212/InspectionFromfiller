@@ -89,4 +89,15 @@ suite("report sync target query", () => {
     const [superseded] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
     expect(superseded.fcp_report_sync_status).toBeNull();
   });
+  it("does not mark a reopened inspection pending", async () => {
+    const { loadReportSyncTarget, markReportSyncPending } = await import(
+      "@/lib/fieldcall/report-sync"
+    );
+    await sql`UPDATE inspections SET fcp_job_id = ${id}, finalized_pdf_path = ${`reports/${id}/report.pdf`}, completed_at = now(), fcp_report_sync_status = NULL WHERE id = ${id}`;
+    const old = (await loadReportSyncTarget(id))!.completedAt;
+    await sql`UPDATE inspections SET finalized_pdf_path = NULL, completed_at = NULL WHERE id = ${id}`;
+    await markReportSyncPending(id, old);
+    const [row] = await sql`SELECT fcp_report_sync_status FROM inspections WHERE id = ${id}`;
+    expect(row.fcp_report_sync_status).toBeNull();
+  });
 });

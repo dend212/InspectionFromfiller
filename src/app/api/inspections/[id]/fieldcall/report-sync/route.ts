@@ -38,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return errorResponse(429, "rate_limited", "Too many tries. Wait a minute.", {
         retryAfterSeconds: token.retryAfterSeconds,
       });
-    await markReportSyncPending(id);
+    await markReportSyncPending(id, target.completedAt);
     const outcome = await syncReportToFieldcall({
       inspectionId: id,
       sentByName: target.sentByName || "an office user",

@@ -258,7 +258,7 @@ SewerTime Septic`;
 
   if (inspection.fcpJobId) {
     try {
-      await markReportSyncPending(id);
+      await markReportSyncPending(id, inspection.completedAt);
     } catch (err) {
       logDbError("pending", err, {}, "fieldcall-report");
     }

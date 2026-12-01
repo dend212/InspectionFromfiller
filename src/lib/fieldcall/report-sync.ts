@@ -92,7 +92,10 @@ const defaults: SyncDeps = {
   now: Date.now,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
-export async function markReportSyncPending(id: string): Promise<void> {
+export async function markReportSyncPending(
+  id: string,
+  expectedCompletedAt: Date | null,
+): Promise<void> {
   await db
     .update(inspections)
     .set({
@@ -100,7 +103,14 @@ export async function markReportSyncPending(id: string): Promise<void> {
       fcpReportSyncError: null,
       fcpReportSyncUpdatedAt: new Date(),
     })
-    .where(and(eq(inspections.id, id), isNotNull(inspections.fcpJobId)));
+    .where(
+      and(
+        eq(inspections.id, id),
+        isNotNull(inspections.fcpJobId),
+        isNotNull(inspections.finalizedPdfPath),
+        sql`${inspections.completedAt} IS NOT DISTINCT FROM ${sql.param(expectedCompletedAt, inspections.completedAt)}`,
+      ),
+    );
 }
 export async function clearReportSync(id: string): Promise<void> {
   await db

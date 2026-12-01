@@ -578,7 +578,7 @@ describe("FieldCall payment gate", () => {
     expect(mockResendSend.mock.calls[0][1]).toEqual({
       idempotencyKey: `inspection-email/insp-1/${sendId}`,
     });
-    expect(mockPending).toHaveBeenCalledOnce();
+    expect(mockPending).toHaveBeenCalledWith("insp-1", FINALIZED_INSPECTION.completedAt);
     expect(mockAfter).toHaveBeenCalledOnce();
     await mockAfter.mock.calls[0][0]();
     expect(mockSync).toHaveBeenCalledWith(
