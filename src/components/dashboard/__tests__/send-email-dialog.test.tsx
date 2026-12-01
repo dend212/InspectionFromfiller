@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
 
@@ -91,7 +91,13 @@ describe("SendEmailDialog", () => {
       render(<SendEmailDialog {...defaultProps} importSource="workiz" />);
       expect(screen.getByText("Pre-filled from Workiz job")).toBeInTheDocument();
       // Workiz keeps its wording whatever the FieldCall flag says
-      render(<SendEmailDialog {...defaultProps} importSource="workiz" customerEmailFromFieldcall={false} />);
+      render(
+        <SendEmailDialog
+          {...defaultProps}
+          importSource="workiz"
+          customerEmailFromFieldcall={false}
+        />,
+      );
       expect(screen.getAllByText("Pre-filled from Workiz job")).toHaveLength(2);
     });
 
@@ -111,9 +117,7 @@ describe("SendEmailDialog", () => {
 
     it("renders subject field with address", () => {
       render(<SendEmailDialog {...defaultProps} />);
-      expect(screen.getByLabelText("Subject")).toHaveValue(
-        "Inspection Report - 123 Main St",
-      );
+      expect(screen.getByLabelText("Subject")).toHaveValue("Inspection Report - 123 Main St");
     });
 
     it("uses fallback subject when address is null", () => {
@@ -142,22 +146,18 @@ describe("SendEmailDialog", () => {
 
     it("renders description text", () => {
       render(<SendEmailDialog {...defaultProps} />);
-      expect(
-        screen.getByText(/send the finalized inspection report/i),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/send the finalized inspection report/i)).toBeInTheDocument();
     });
   });
 
   describe("email validation", () => {
     it("disables send button when email is empty", async () => {
-      const user = userEvent.setup();
       render(<SendEmailDialog {...defaultProps} customerEmail="" />);
 
       expect(screen.getByRole("button", { name: /send email/i })).toBeDisabled();
     });
 
     it("disables send button when email has no @ sign", async () => {
-      const user = userEvent.setup();
       render(<SendEmailDialog {...defaultProps} customerEmail="notanemail" />);
 
       expect(screen.getByRole("button", { name: /send email/i })).toBeDisabled();
@@ -208,7 +208,8 @@ describe("SendEmailDialog", () => {
     it("calls send-email API on submit", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn()
+        vi
+          .fn()
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) }) // history fetch
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) }), // send
       );
@@ -233,7 +234,8 @@ describe("SendEmailDialog", () => {
     it("shows success toast after sending", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn()
+        vi
+          .fn()
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) }),
       );
@@ -244,16 +246,15 @@ describe("SendEmailDialog", () => {
       await user.click(screen.getByRole("button", { name: /send email/i }));
 
       await waitFor(() => {
-        expect(toast.success).toHaveBeenCalledWith(
-          expect.stringContaining("customer@example.com"),
-        );
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("customer@example.com"));
       });
     });
 
     it("closes dialog after successful send", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn()
+        vi
+          .fn()
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) }),
       );
@@ -272,7 +273,8 @@ describe("SendEmailDialog", () => {
     it("shows error toast on failure", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn()
+        vi
+          .fn()
           .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
           .mockResolvedValueOnce({
             ok: false,
@@ -344,4 +346,31 @@ describe("SendEmailDialog", () => {
       expect(screen.queryByText("Send Report to Customer")).not.toBeInTheDocument();
     });
   });
+});
+
+it("asks for confirmation and reuses the send id", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: "payment_owed", error: "Payment is owed." }),
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+  vi.stubGlobal("fetch", fetcher);
+  const onSent = vi.fn();
+  render(<SendEmailDialog {...defaultProps} onSent={onSent} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  expect(await screen.findByText("Payment is owed.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /send email/i })).toBeDisabled();
+  await user.click(screen.getByLabelText("Send anyway"));
+  await user.click(screen.getByRole("button", { name: /send email/i }));
+  await waitFor(() => expect(onSent).toHaveBeenCalledOnce());
+  const first = JSON.parse(fetcher.mock.calls[1][1].body);
+  const second = JSON.parse(fetcher.mock.calls[2][1].body);
+  expect(first.sendId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(second.sendId).toBe(first.sendId);
+  expect(second.confirmUnpaid).toBe(true);
 });

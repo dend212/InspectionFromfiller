@@ -36,6 +36,7 @@ interface SendEmailDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summaryUrl?: string | null;
+  onSent?: () => void;
 }
 
 export function SendEmailDialog({
@@ -48,12 +49,16 @@ export function SendEmailDialog({
   open,
   onOpenChange,
   summaryUrl,
+  onSent,
 }: SendEmailDialogProps) {
   const [recipientEmail, setRecipientEmail] = useState(customerEmail ?? "");
   const [subject, setSubject] = useState(
     `Inspection Report - ${facilityAddress || "Property Inspection"}`,
   );
   const [personalNote, setPersonalNote] = useState("");
+  const [gate, setGate] = useState<{ code: string; message: string } | null>(null);
+  const [sendAnyway, setSendAnyway] = useState(false);
+  const [sendId, setSendId] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [emailHistory, setEmailHistory] = useState<EmailHistoryEntry[]>([]);
 
@@ -70,6 +75,9 @@ export function SendEmailDialog({
       );
       setPersonalNote("");
       setIsSending(false);
+      setGate(null);
+      setSendAnyway(false);
+      setSendId(crypto.randomUUID());
 
       // Fetch send history
       fetch(`/api/inspections/${inspectionId}/emails`)
@@ -119,17 +127,31 @@ SewerTime Septic`;
           subject,
           personalNote: personalNote.trim() || undefined,
           summaryUrl: summaryUrl || undefined,
+          sendId,
+          ...(gate && sendAnyway ? { confirmUnpaid: true } : {}),
         }),
       });
 
       if (!res.ok) {
         const data = await res.json();
+        if (
+          res.status === 409 &&
+          ["payment_owed", "no_invoice", "payment_unknown"].includes(data.code)
+        ) {
+          setGate({ code: data.code, message: data.error });
+          setSendAnyway(false);
+          return;
+        }
+        setSendId(crypto.randomUUID());
         throw new Error(data.error || "Failed to send email");
       }
 
+      setSendId(crypto.randomUUID());
+      onSent?.();
       toast.success(`Report sent successfully to ${recipientEmail.trim()}`);
       onOpenChange(false);
     } catch (err) {
+      setSendId(crypto.randomUUID());
       toast.error(err instanceof Error ? err.message : "Failed to send email");
     } finally {
       setIsSending(false);
@@ -195,6 +217,22 @@ SewerTime Septic`;
             />
           </div>
 
+          {gate && (
+            <div
+              role="alert"
+              className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900"
+            >
+              <p>{gate.message}</p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={sendAnyway}
+                  onChange={(e) => setSendAnyway(e.target.checked)}
+                />{" "}
+                Send anyway
+              </label>
+            </div>
+          )}
           {/* Email Preview */}
           <div className="space-y-2 min-w-0">
             <Label>Email Preview</Label>
@@ -229,7 +267,10 @@ SewerTime Septic`;
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSending}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={!isValidEmail || isSending}>
+          <Button
+            onClick={handleSend}
+            disabled={!isValidEmail || isSending || (!!gate && !sendAnyway)}
+          >
             {isSending ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
             Send Email
           </Button>

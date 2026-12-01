@@ -1,7 +1,18 @@
 "use client";
 
-import { ArrowLeft, Calendar, Camera, Download, Edit, Link2, Loader2, Mail, MapPin } from "lucide-react";
+import {
+  ArrowLeft,
+  Calendar,
+  Camera,
+  Download,
+  Edit,
+  Link2,
+  Loader2,
+  Mail,
+  MapPin,
+} from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { GenerateSummaryDialog } from "@/components/dashboard/generate-summary-dialog";
@@ -13,8 +24,8 @@ import { SignaturePad } from "@/components/inspection/signature-pad";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getStatusConfig } from "@/lib/constants/status";
 import { usePdfGeneration } from "@/hooks/use-pdf-generation";
+import { getStatusConfig } from "@/lib/constants/status";
 import type { InspectionFormData } from "@/types/inspection";
 
 interface InspectionPdfViewProps {
@@ -44,6 +55,7 @@ export function InspectionPdfView({
   mediaCount,
   media,
 }: InspectionPdfViewProps) {
+  const router = useRouter();
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
   const [sendEmailDialogOpen, setSendEmailDialogOpen] = useState(false);
   const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
@@ -130,9 +142,7 @@ export function InspectionPdfView({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Badge
-                className={getStatusConfig(status).className}
-              >
+              <Badge className={getStatusConfig(status).className}>
                 {getStatusConfig(status).label}
               </Badge>
               {status === "draft" && (
@@ -154,11 +164,7 @@ export function InspectionPdfView({
                     <Mail className="size-4" />
                     Send to Customer
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSummaryDialogOpen(true)}
-                  >
+                  <Button size="sm" variant="outline" onClick={() => setSummaryDialogOpen(true)}>
                     <Link2 className="size-4" />
                     Summary Link
                   </Button>
@@ -221,6 +227,7 @@ export function InspectionPdfView({
 
       {/* Send Email Dialog */}
       <SendEmailDialog
+        onSent={() => router.refresh()}
         inspectionId={inspectionId}
         facilityAddress={facilityAddress}
         customerEmail={customerEmail}

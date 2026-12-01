@@ -32,7 +32,8 @@ const STATUS_BADGE_STYLES: Record<string, string> = {
   draft: "text-sm px-3 py-1",
 };
 
-const FLUSH_FAILED_MESSAGE = "Couldn't save your latest changes — fix the save error, then try again";
+const FLUSH_FAILED_MESSAGE =
+  "Couldn't save your latest changes — fix the save error, then try again";
 
 interface ReviewActionsProps {
   inspectionId: string;
@@ -179,7 +180,9 @@ export function ReviewActions({
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Status badge */}
-      <Badge className={`${getStatusConfig(status).className} ${STATUS_BADGE_STYLES[status] ?? "text-sm px-3 py-1"}`}>
+      <Badge
+        className={`${getStatusConfig(status).className} ${STATUS_BADGE_STYLES[status] ?? "text-sm px-3 py-1"}`}
+      >
         {getStatusConfig(status).label}
       </Badge>
 
@@ -218,7 +221,11 @@ export function ReviewActions({
             disabled={isFlushing}
             onClick={handleReturnClick}
           >
-            {isFlushing ? <Loader2 className="size-4 animate-spin" /> : <Undo2 className="size-4" />}
+            {isFlushing ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Undo2 className="size-4" />
+            )}
             Return to Tech
           </Button>
 
@@ -273,6 +280,7 @@ export function ReviewActions({
           </AlertDialog>
 
           <SendEmailDialog
+            onSent={() => router.refresh()}
             inspectionId={inspectionId}
             facilityAddress={facilityAddress ?? null}
             customerEmail={customerEmail ?? null}
@@ -316,6 +324,7 @@ export function ReviewActions({
 
           {/* Email dialog for summary link */}
           <SendEmailDialog
+            onSent={() => router.refresh()}
             inspectionId={inspectionId}
             facilityAddress={facilityAddress ?? null}
             customerEmail={customerEmail ?? null}
