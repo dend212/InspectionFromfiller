@@ -2,8 +2,12 @@
 // Temporary test-user lifecycle helper for end-to-end Jobs module testing.
 //
 // Usage:
-//   node --env-file=.env.local scripts/test-jobs-users.mjs create
+//   JOBS_E2E_ADMIN_PASSWORD=... JOBS_E2E_TECH_PASSWORD=... \
+//     node --env-file=.env.local scripts/test-jobs-users.mjs create
 //   node --env-file=.env.local scripts/test-jobs-users.mjs delete
+//
+// The two test passwords are read from the environment and are never stored in the repo.
+// Only "create" needs them. The script never prints them.
 //
 // Creates one admin and one field_tech with deterministic emails so the
 // browser automation can log them in. Also removes anything these users
@@ -15,13 +19,13 @@ const TEST_USERS = [
   {
     fullName: "Test Admin (temp)",
     email: "test-admin@jobs-e2e.local",
-    password: "TestAdminPW_e2e_2026!",
+    passwordEnv: "JOBS_E2E_ADMIN_PASSWORD",
     role: "admin",
   },
   {
     fullName: "Test Tech (temp)",
     email: "test-tech@jobs-e2e.local",
-    password: "TestTechPW_e2e_2026!",
+    passwordEnv: "JOBS_E2E_TECH_PASSWORD",
     role: "field_tech",
   },
 ];
@@ -59,7 +63,7 @@ async function createUser(u) {
 
   const { data, error } = await admin.auth.admin.createUser({
     email: u.email,
-    password: u.password,
+    password: process.env[u.passwordEnv],
     email_confirm: true,
     user_metadata: { full_name: u.fullName },
   });
@@ -132,6 +136,15 @@ async function main() {
     process.exit(1);
   }
 
+  // Only creating a user needs a password. Stop before anything is written if one is missing
+  if (action === "create") {
+    const missing = TEST_USERS.filter((u) => !process.env[u.passwordEnv]).map((u) => u.passwordEnv);
+    if (missing.length > 0) {
+      console.error(`Missing ${missing.join(" and ")}. Set it in the environment and run again.`);
+      process.exit(1);
+    }
+  }
+
   console.log(`\n${action === "create" ? "Creating" : "Deleting"} test users:`);
   for (const u of TEST_USERS) {
     if (action === "create") await createUser(u);
@@ -139,9 +152,9 @@ async function main() {
   }
 
   if (action === "create") {
-    console.log("\nCredentials:");
+    console.log("\nTest users (passwords come from the environment and are not shown):");
     for (const u of TEST_USERS) {
-      console.log(`  ${u.role.padEnd(12)} ${u.email}   password: ${u.password}`);
+      console.log(`  ${u.role.padEnd(12)} ${u.email}   password env var: ${u.passwordEnv}`);
     }
   }
   console.log();
