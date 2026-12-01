@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Applies migration 0018 in one transaction. Use --remote only with owner approval.
+// Applies migration 0018 in two short transactions. Use --remote only with owner approval.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,7 +49,13 @@ const client = postgres(connectionString, { prepare: false, max: 1, onnotice: ()
 try {
   if (!checkOnly) {
     const file = await readFile(migrationPath, "utf8");
-    await client.begin((tx) => tx.unsafe(file));
+    const marker = "-- @@SECTION B: storage policy";
+    const split = file.indexOf(marker);
+    if (split < 0 || file.indexOf(marker, split + 1) !== -1) throw new Error("invalid migration sections");
+    const sectionA = file.slice(0, split);
+    const sectionB = file.slice(split);
+    await client.begin((tx) => tx.unsafe(sectionA));
+    await client.begin((tx) => tx.unsafe(sectionB));
     console.log("Migration 0018 applied");
   } else console.log("--check-only: nothing is applied, only verified");
   const cols = await client`SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'inspections' AND column_name LIKE 'fcp_report_sync_%'`;

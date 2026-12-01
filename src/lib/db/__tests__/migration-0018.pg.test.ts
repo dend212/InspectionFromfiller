@@ -154,4 +154,16 @@ suite("migration 0018", () => {
       await sql.begin((tx) => tx.unsafe(migration()));
     }
   });
+  it("separates inspection and storage work into two short transactions", () => {
+    const file = migration();
+    const marker = "-- @@SECTION B: storage policy";
+    expect(file).toContain(marker);
+    const [inspection, storage] = file.split(marker);
+    expect(inspection).toContain("SET LOCAL lock_timeout = '5s'");
+    expect(storage).toContain("SET LOCAL lock_timeout = '5s'");
+    expect(inspection).not.toContain("DROP POLICY");
+    const script = readFileSync("scripts/apply-fieldcall-report-sync-migration.mjs", "utf8");
+    expect(script).toContain("client.begin((tx) => tx.unsafe(sectionA))");
+    expect(script).toContain("client.begin((tx) => tx.unsafe(sectionB))");
+  });
 });

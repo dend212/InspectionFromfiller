@@ -16,6 +16,8 @@ DO $$ BEGIN
   END IF;
 END $$;
 REVOKE INSERT, UPDATE, DELETE ON public.inspection_emails FROM anon, authenticated;
+-- @@SECTION B: storage policy
+SET LOCAL lock_timeout = '5s';
 DROP POLICY IF EXISTS "inspection-media: authenticated select" ON storage.objects;
 CREATE POLICY "inspection-media: authenticated select" ON storage.objects FOR SELECT TO authenticated
   USING (bucket_id = 'inspection-media' AND name NOT LIKE 'reports/%'
