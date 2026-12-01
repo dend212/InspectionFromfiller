@@ -10,6 +10,22 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 /**
+ * The Resend SDK does not throw when the API rejects a send (bad recipient, rate limit, unverified
+ * domain, outage). It resolves with { data: null, error }. Treat that, or a missing message id, as a
+ * failed send so the report is never recorded as sent. Logs the error name and message only, never
+ * the recipient or the API key.
+ */
+function failedSendResponse(result: {
+  data: { id?: string } | null;
+  error: { name?: string; message?: string } | null;
+}): NextResponse | null {
+  if (!result.error && result.data?.id) return null;
+  const reason = result.error?.message || "no confirmation from the email service";
+  console.error("Resend email rejected:", result.error?.name ?? "no_message_id", reason);
+  return NextResponse.json({ error: `Failed to send email: ${reason}` }, { status: 502 });
+}
+
+/**
  * POST /api/inspections/[id]/send-email
  * Downloads finalized PDF from storage, sends via Resend with attachment,
  * records send history in inspection_emails table, and persists customerEmail.
@@ -99,12 +115,14 @@ Best regards,
 SewerTime Septic`;
 
     try {
-      await resend.emails.send({
+      const result = await resend.emails.send({
         from: fromAddress,
         to: [recipientEmail],
         subject,
         text: emailBody,
       });
+      const failed = failedSendResponse(result);
+      if (failed) return failed;
     } catch (err) {
       console.error("Resend email failed:", err);
       const message = err instanceof Error ? err.message : "Unknown error";
@@ -149,7 +167,7 @@ Best regards,
 SewerTime Septic`;
 
     try {
-      await resend.emails.send({
+      const result = await resend.emails.send({
         from: fromAddress,
         to: [recipientEmail],
         subject,
@@ -161,6 +179,8 @@ SewerTime Septic`;
           },
         ],
       });
+      const failed = failedSendResponse(result);
+      if (failed) return failed;
     } catch (err) {
       console.error("Resend email failed:", err);
       const message = err instanceof Error ? err.message : "Unknown error";

@@ -169,7 +169,7 @@ beforeEach(() => {
   });
   mockDbSelect.mockResolvedValue([FINALIZED_INSPECTION]);
   mockDownload.mockResolvedValue({ data: fakePdfBlob(), error: null });
-  mockResendSend.mockResolvedValue({ id: "email-123" });
+  mockResendSend.mockResolvedValue({ data: { id: "email-123" }, error: null });
   mockDbInsert.mockResolvedValue(undefined);
   mockDbUpdate.mockResolvedValue(undefined);
 });
@@ -385,6 +385,67 @@ describe("POST /api/inspections/[id]/send-email", () => {
       const json = await res.json();
       expect(json.error).toMatch(/failed to send email/i);
       expect(json.error).toContain("API rate limit exceeded");
+    });
+
+    describe.each([
+      ["PDF attachment mode", {}],
+      ["summary link mode", { summaryUrl: "https://example.test/summary/abc" }],
+    ])("when Resend reports a failure without throwing (%s)", (_label, extra) => {
+      const body = { ...VALID_BODY, ...extra };
+
+      it("returns 502 and does not record the send when Resend returns an error", async () => {
+        mockResendSend.mockResolvedValueOnce({
+          data: null,
+          error: { name: "validation_error", message: "The to field is invalid" },
+        });
+
+        const res = await POST(makeRequest(body), makeParams());
+        expect(res.status).toBe(502);
+        const json = await res.json();
+        expect(json.error).toMatch(/failed to send email/i);
+        expect(json.error).toContain("The to field is invalid");
+        expect(json.success).toBeUndefined();
+
+        const { db } = await import("@/lib/db");
+        expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+        expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+      });
+
+      it("returns 502 and does not record the send when Resend returns no id and no error", async () => {
+        mockResendSend.mockResolvedValueOnce({ data: null, error: null });
+
+        const res = await POST(makeRequest(body), makeParams());
+        expect(res.status).toBe(502);
+        const json = await res.json();
+        expect(json.error).toMatch(/failed to send email/i);
+
+        const { db } = await import("@/lib/db");
+        expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+        expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+      });
+
+      it("does not log the recipient address when Resend returns an error", async () => {
+        const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        mockResendSend.mockResolvedValueOnce({
+          data: null,
+          error: { name: "rate_limit_exceeded", message: "Too many requests" },
+        });
+
+        await POST(makeRequest(body), makeParams());
+
+        const logged = JSON.stringify(spy.mock.calls);
+        expect(logged).toContain("rate_limit_exceeded");
+        expect(logged).not.toContain("customer@example.com");
+        spy.mockRestore();
+      });
+
+      it("still records the send when Resend returns an id", async () => {
+        const res = await POST(makeRequest(body), makeParams());
+        expect(res.status).toBe(200);
+
+        const { db } = await import("@/lib/db");
+        expect(vi.mocked(db.insert)).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("returns 500 with generic message when non-Error is thrown", async () => {
