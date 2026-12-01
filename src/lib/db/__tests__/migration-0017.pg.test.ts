@@ -39,9 +39,11 @@ async function sqlstate(fn: () => Promise<unknown>): Promise<string | null> {
 }
 
 describePg("migration 0017 (real Postgres)", () => {
-  const sql = pgClient();
+  // describePg still runs this body when skipped, so the client is created lazily in beforeAll
+  let sql: postgres.Sql;
 
   beforeAll(async () => {
+    sql = pgClient();
     await applyBoth(sql);
     await sql`DELETE FROM storage.objects`;
     await sql`DELETE FROM inspection_media`;
