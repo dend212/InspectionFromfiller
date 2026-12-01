@@ -146,10 +146,12 @@ SewerTime Septic`;
       );
       const failed = failedSendResponse(result);
       if (failed) return failed;
-    } catch (err) {
-      console.error("Resend email failed:", err);
-      const message = err instanceof Error ? err.message : "Unknown error";
-      return NextResponse.json({ error: `Failed to send email: ${message}` }, { status: 500 });
+    } catch {
+      console.error("[send-email] resend threw an error");
+      return NextResponse.json(
+        { error: "Failed to send email. Please try again." },
+        { status: 500 },
+      );
     }
   } else {
     // PDF attachment mode (original flow)
@@ -208,10 +210,12 @@ SewerTime Septic`;
       );
       const failed = failedSendResponse(result);
       if (failed) return failed;
-    } catch (err) {
-      console.error("Resend email failed:", err);
-      const message = err instanceof Error ? err.message : "Unknown error";
-      return NextResponse.json({ error: `Failed to send email: ${message}` }, { status: 500 });
+    } catch {
+      console.error("[send-email] resend threw an error");
+      return NextResponse.json(
+        { error: "Failed to send email. Please try again." },
+        { status: 500 },
+      );
     }
   }
 

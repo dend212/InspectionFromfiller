@@ -400,7 +400,7 @@ describe("POST /api/inspections/[id]/send-email", () => {
       expect(res.status).toBe(500);
       const json = await res.json();
       expect(json.error).toMatch(/failed to send email/i);
-      expect(json.error).toContain("API rate limit exceeded");
+      expect(json.error).not.toContain("API rate limit exceeded");
     });
 
     describe.each([
@@ -419,7 +419,7 @@ describe("POST /api/inspections/[id]/send-email", () => {
         expect(res.status).toBe(502);
         const json = await res.json();
         expect(json.error).toMatch(/failed to send email/i);
-        expect(json.error).toContain("The to field is invalid");
+        expect(json.error).not.toContain("The to field is invalid");
         expect(json.success).toBeUndefined();
 
         const { db } = await import("@/lib/db");
@@ -470,7 +470,7 @@ describe("POST /api/inspections/[id]/send-email", () => {
       const res = await POST(makeRequest(VALID_BODY), makeParams());
       expect(res.status).toBe(500);
       const json = await res.json();
-      expect(json.error).toMatch(/unknown error/i);
+      expect(json.error).toMatch(/please try again/i);
     });
   });
 
@@ -589,5 +589,51 @@ describe("FieldCall payment gate", () => {
         expectedSha256: expect.any(String),
       }),
     );
+  });
+  it.each(["no_invoice", "payment_unknown"])("blocks %s until confirmed", async (code) => {
+    mockDbSelect.mockResolvedValue([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }]);
+    mockGate.mockResolvedValue({ ok: false, code });
+    const response = await POST(makeRequest(VALID_BODY), makeParams());
+    expect(response.status).toBe(409);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
+  it("schedules summary mode without an emailed hash even when pending fails", async () => {
+    mockDbSelect
+      .mockResolvedValueOnce([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }])
+      .mockResolvedValueOnce([{ fullName: "Office" }]);
+    mockGate.mockResolvedValue({ ok: true });
+    mockPending.mockRejectedValueOnce(new Error("db failure"));
+    const response = await POST(
+      makeRequest({ ...VALID_BODY, summaryUrl: "https://example.test/summary" }),
+      makeParams(),
+    );
+    expect(response.status).toBe(200);
+    await mockAfter.mock.calls[0][0]();
+    expect(mockSync).toHaveBeenCalledWith(expect.objectContaining({ expectedSha256: undefined }));
+  });
+  it.each([
+    undefined,
+    "https://example.test/summary",
+  ])("does not schedule sync when Resend rejects (%s)", async (summaryUrl) => {
+    mockDbSelect.mockResolvedValue([{ ...FINALIZED_INSPECTION, fcpJobId: "linked" }]);
+    mockResendSend.mockResolvedValueOnce({
+      data: null,
+      error: { name: "validation_error", statusCode: 422, message: "private" },
+    });
+    const response = await POST(
+      makeRequest({ ...VALID_BODY, summaryUrl, confirmUnpaid: true }),
+      makeParams(),
+    );
+    expect(response.status).toBe(502);
+    expect(mockDbInsert).not.toHaveBeenCalled();
+    expect(mockPending).not.toHaveBeenCalled();
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
+  it.each([
+    { confirmUnpaid: "yes" },
+    { sendId: "abc" },
+  ])("rejects invalid confirmation or send id", async (body) => {
+    expect((await POST(makeRequest({ ...VALID_BODY, ...body }), makeParams())).status).toBe(400);
   });
 });

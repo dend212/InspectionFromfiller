@@ -136,7 +136,7 @@ describe("POST /api/jobs/[id]/send-summary-email", () => {
       expect(res.status).toBe(502);
       const json = await res.json();
       expect(json.error).toMatch(/failed to send email/i);
-      expect(json.error).toContain("The to field is invalid");
+      expect(json.error).not.toContain("The to field is invalid");
       expect(json.success).toBeUndefined();
 
       const { db } = await import("@/lib/db");
