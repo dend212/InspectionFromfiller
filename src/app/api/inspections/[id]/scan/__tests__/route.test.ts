@@ -363,6 +363,21 @@ describe("POST /api/inspections/[id]/scan", () => {
       expect(json.error).toMatch(/invalid storage path/i);
     });
 
+    it.each([
+      (id: string) => `${id}/../other-inspection/photo.jpg`,
+      (id: string) => `${id}/./photo.jpg`,
+      (id: string) => `${id}//photo.jpg`,
+      (id: string) => `${id}/a\\b.jpg`,
+      (id: string) => `${id}/%2e%2e/x.jpg`,
+    ])("returns 400 for a traversal path and downloads nothing", async (make) => {
+      const id = uniqueId();
+      mockDownload.mockClear();
+      const res = await POST(makeRequest({ storagePaths: [make(id)] }, id), makeParams(id));
+
+      expect(res.status).toBe(400);
+      expect(mockDownload).not.toHaveBeenCalled();
+    });
+
     it("returns 400 when storagePaths is not an array", async () => {
       const id = uniqueId();
       const res = await POST(

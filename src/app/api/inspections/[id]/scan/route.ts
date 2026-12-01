@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { parseInspectionForm } from "@/lib/ai/parse-inspection-form";
 import { db } from "@/lib/db";
 import { inspections } from "@/lib/db/schema";
+import { isInspectionStoragePath } from "@/lib/inspection-media-path";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -100,7 +101,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Validate that all paths belong to this inspection
   for (const path of storagePaths) {
-    if (typeof path !== "string" || !path.startsWith(`${id}/`)) {
+    if (!isInspectionStoragePath(id, path)) {
       return NextResponse.json(
         { error: `Invalid storage path: must belong to inspection ${id}` },
         { status: 400 },
