@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { InspectionWizard } from "@/components/inspection/inspection-wizard";
 import { db } from "@/lib/db";
 import { inspections } from "@/lib/db/schema";
+import { fieldcallJobUrl } from "@/lib/fieldcall/job-url";
 import { loadLatestRunDTOForDraft } from "@/lib/prefill/run-dto";
 import type { FieldProvenance } from "@/lib/prefill/types";
 import { createClient } from "@/lib/supabase/server";
@@ -60,6 +61,22 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
   }
 
   const prefillRun = await loadLatestRunDTOForDraft(inspection.id, inspection.status);
+  const fieldProvenance = (inspection.fieldProvenance ?? {}) as FieldProvenance;
+  // The reviewer must know the tech's own words are in the report (spec 4.7): either the entry
+  // itself or the value it replaced when a later prefill run parked it behind a chip
+  const fromFieldcall = (path: string): boolean =>
+    fieldProvenance[path]?.source === "fieldcall" ||
+    fieldProvenance[path]?.prior?.source === "fieldcall";
+  const fieldcallImport = inspection.fcpJobId
+    ? {
+        jobNumber: inspection.fcpJobNumber,
+        jobUrl: fieldcallJobUrl(inspection.fcpJobId),
+        issues: inspection.fcpImportIssues ?? [],
+        commentsCopied:
+          fromFieldcall("septicTank.septicTankComments") ||
+          fromFieldcall("disposalWorks.disposalWorksComments"),
+      }
+    : null;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -69,8 +86,9 @@ export default async function EditInspectionPage({ params }: { params: Promise<{
           formData: inspection.formData as InspectionFormData | null,
           status: inspection.status,
           reviewNotes: inspection.reviewNotes,
-          fieldProvenance: (inspection.fieldProvenance ?? {}) as FieldProvenance,
+          fieldProvenance,
           prefillRun,
+          fieldcallImport,
         }}
       />
     </div>

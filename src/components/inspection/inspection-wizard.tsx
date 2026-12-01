@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { type FieldPath, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { FieldcallImportBanner } from "@/components/inspection/fieldcall-import-banner";
 import { ReviewNoteBanner } from "@/components/inspection/review-note-banner";
 import { StepAlternativeSystem } from "@/components/inspection/step-alternative-system";
 import { StepDesignFlow } from "@/components/inspection/step-design-flow";
@@ -26,6 +27,7 @@ import {
   inspectionFormSchema,
   STEP_FIELDS,
 } from "@/lib/validators/inspection";
+import type { FieldcallImportIssue } from "@/types/fieldcall-import";
 import type { InspectionFormData } from "@/types/inspection";
 
 interface InspectionWizardProps {
@@ -38,6 +40,13 @@ interface InspectionWizardProps {
     fieldProvenance?: FieldProvenance;
     /** Latest prefill run, loaded server-side so the tile renders without a fetch */
     prefillRun?: PrefillRunDTO | null;
+    /** Set when the draft was imported from FieldCall: what could not be imported */
+    fieldcallImport?: {
+      jobNumber: string | null;
+      jobUrl: string | null;
+      issues: FieldcallImportIssue[];
+      commentsCopied: boolean;
+    } | null;
   };
 }
 
@@ -125,6 +134,14 @@ export function InspectionWizard({ inspection }: InspectionWizardProps) {
       >
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 pb-4">
         {inspection.reviewNotes && <ReviewNoteBanner note={inspection.reviewNotes} />}
+
+        {inspection.status === "draft" && inspection.fieldcallImport && (
+          <FieldcallImportBanner
+            inspectionId={inspection.id}
+            {...inspection.fieldcallImport}
+            readOnly={false}
+          />
+        )}
 
         {inspection.status === "draft" && (
           <PrefillPanel
