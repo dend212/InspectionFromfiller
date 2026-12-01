@@ -1,0 +1,216 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { inspections } from "@/lib/db/schema";
+import { buildDownloadFilename } from "@/lib/storage/pdf-storage";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isRetryableFieldcallError, putFieldcallReport } from "./client";
+import { FieldcallError } from "./errors";
+import type { FcpReportPutBody, FcpReportPutResult } from "./schema";
+
+export const SYNC_BUDGET_MS = 100_000;
+export const ATTEMPT_WAITS_MS = [0, 2_000, 5_000];
+export const PUT_TIMEOUT_MS = 60_000;
+export const MIN_ATTEMPT_MS = 5_000;
+export const SIGNED_URL_TTL_S = 600;
+export type SyncOutcome = { status: "done" | "failed"; error: string | null };
+export type SyncInput = {
+  inspectionId: string;
+  sentByName: string;
+  deadline: number;
+  expectedCompletedAt: Date | null;
+  expectedSha256?: string;
+};
+type Row = {
+  id: string;
+  fcpJobId: string | null;
+  finalizedPdfPath: string | null;
+  completedAt: Date | null;
+  facilityAddress: string | null;
+};
+type SyncDeps = {
+  load: (id: string) => Promise<Row | undefined>;
+  download: (path: string) => Promise<Uint8Array>;
+  sign: (path: string) => Promise<string>;
+  put: (
+    id: string,
+    body: FcpReportPutBody,
+    opts: { timeoutMs: number },
+  ) => Promise<FcpReportPutResult>;
+  persist: (id: string, expected: Date | null, outcome: SyncOutcome) => Promise<boolean>;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+};
+const defaults: SyncDeps = {
+  load: async (id) =>
+    (
+      await db
+        .select({
+          id: inspections.id,
+          fcpJobId: inspections.fcpJobId,
+          finalizedPdfPath: inspections.finalizedPdfPath,
+          completedAt: inspections.completedAt,
+          facilityAddress: inspections.facilityAddress,
+        })
+        .from(inspections)
+        .where(eq(inspections.id, id))
+        .limit(1)
+    )[0],
+  download: async (path) => {
+    const { data, error } = await createAdminClient()
+      .storage.from("inspection-media")
+      .download(path);
+    if (error || !data) throw new Error("download failed");
+    return new Uint8Array(await data.arrayBuffer());
+  },
+  sign: async (path) => {
+    const { data, error } = await createAdminClient()
+      .storage.from("inspection-media")
+      .createSignedUrl(path, SIGNED_URL_TTL_S);
+    if (error || !data?.signedUrl) throw new Error("sign failed");
+    return data.signedUrl;
+  },
+  put: putFieldcallReport,
+  persist: async (id, expected, outcome) =>
+    (
+      await db
+        .update(inspections)
+        .set({
+          fcpReportSyncStatus: outcome.status,
+          fcpReportSyncError: outcome.error,
+          fcpReportSyncUpdatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(inspections.id, id),
+            sql`${inspections.completedAt} IS NOT DISTINCT FROM ${expected}`,
+          ),
+        )
+        .returning({ id: inspections.id })
+    ).length > 0,
+  now: Date.now,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+export async function markReportSyncPending(id: string): Promise<void> {
+  await db
+    .update(inspections)
+    .set({
+      fcpReportSyncStatus: "pending",
+      fcpReportSyncError: null,
+      fcpReportSyncUpdatedAt: new Date(),
+    })
+    .where(and(eq(inspections.id, id), isNotNull(inspections.fcpJobId)));
+}
+export async function clearReportSync(id: string): Promise<void> {
+  await db
+    .update(inspections)
+    .set({ fcpReportSyncStatus: null, fcpReportSyncError: null, fcpReportSyncUpdatedAt: null })
+    .where(eq(inspections.id, id));
+}
+export const clampSentByName = (raw: string | null | undefined): string =>
+  raw
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: untrusted profile names may contain controls
+    ?.replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120) || "an office user";
+export const clampReportFilename = (address: string | null, completedAt: Date | null): string => {
+  const filename = buildDownloadFilename(address, completedAt);
+  const suffix = filename.slice(filename.lastIndexOf("_ADEQ_"));
+  const prefix = filename.slice(0, filename.lastIndexOf("_ADEQ_")) || "inspection-report";
+  return `${prefix.slice(0, 180 - suffix.length)}${suffix}`;
+};
+const sameDate = (a: Date | null, b: Date | null) =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
+export async function syncReportToFieldcall(
+  input: SyncInput,
+  overrides: Partial<SyncDeps> = {},
+): Promise<SyncOutcome | null> {
+  const d = { ...defaults, ...overrides };
+  const end = Math.min(input.deadline, d.now() + SYNC_BUDGET_MS);
+  let linked = false;
+  const finish = async (outcome: SyncOutcome) => {
+    try {
+      if (!(await d.persist(input.inspectionId, input.expectedCompletedAt, outcome)))
+        console.info(`[fieldcall-report] inspection=${input.inspectionId} result=superseded`);
+    } catch {
+      console.error("[fieldcall-report] status persistence failed");
+    }
+    return outcome;
+  };
+  const fail = (error: string) => finish({ status: "failed", error });
+  try {
+    const row = await d.load(input.inspectionId);
+    if (!row?.fcpJobId) return null;
+    linked = true;
+    if (row.finalizedPdfPath !== `reports/${input.inspectionId}/report.pdf`) return fail("no_pdf");
+    if (!sameDate(row.completedAt, input.expectedCompletedAt)) return fail("pdf_changed");
+    let bytes: Uint8Array;
+    try {
+      bytes = await d.download(row.finalizedPdfPath);
+    } catch {
+      return fail("pdf_unavailable");
+    }
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (input.expectedSha256 && input.expectedSha256 !== sha256) return fail("pdf_changed");
+    const current = await d.load(input.inspectionId);
+    if (
+      !current ||
+      current.finalizedPdfPath !== row.finalizedPdfPath ||
+      !sameDate(current.completedAt, row.completedAt)
+    )
+      return fail("pdf_changed");
+    let reason = "unavailable";
+    for (const [index, wait] of ATTEMPT_WAITS_MS.entries()) {
+      if (d.now() + wait + MIN_ATTEMPT_MS > end) break;
+      if (wait) await d.sleep(wait);
+      let url: string;
+      try {
+        url = await d.sign(row.finalizedPdfPath);
+      } catch {
+        reason = "storage_error";
+        console.info(
+          `[fieldcall-report] inspection=${input.inspectionId} attempt=${index + 1} result=storage_error http=-`,
+        );
+        continue;
+      }
+      if (d.now() + MIN_ATTEMPT_MS > end) break;
+      try {
+        const result = await d.put(
+          row.fcpJobId,
+          {
+            inspectionId: input.inspectionId,
+            sentByName: clampSentByName(input.sentByName),
+            pdf: {
+              url,
+              sha256,
+              sizeBytes: bytes.byteLength,
+              filename: clampReportFilename(row.facilityAddress, row.completedAt),
+            },
+          },
+          { timeoutMs: Math.min(PUT_TIMEOUT_MS, end - d.now()) },
+        );
+        console.info(
+          `[fieldcall-report] inspection=${input.inspectionId} attempt=${index + 1} result=ok http=200`,
+        );
+        return finish({
+          status: "done",
+          error: result.pdf === "too_large" ? "pdf_too_large" : null,
+        });
+      } catch (err) {
+        reason =
+          err instanceof FieldcallError
+            ? `${err.code}${(err.code === "not_ready" || err.code === "rejected") && err.fcpCode ? `:${err.fcpCode}` : ""}`
+            : "internal";
+        console.info(
+          `[fieldcall-report] inspection=${input.inspectionId} attempt=${index + 1} result=${reason} http=${err instanceof FieldcallError ? (err.status ?? "-") : "-"}`,
+        );
+        if (!isRetryableFieldcallError(err)) break;
+      }
+    }
+    return fail(reason);
+  } catch {
+    return linked ? fail("internal") : null;
+  }
+}
