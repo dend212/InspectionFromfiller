@@ -157,6 +157,24 @@ describe("POST /api/inspections/[id]/media/upload-url", () => {
     expect(json.storagePath).toContain(".jpg");
   });
 
+  it("a traversal label falls back to the type folder", async () => {
+    const res = await POST(
+      makeRequest({ fileName: "photo.jpg", type: "photo", label: "../reports" }),
+      makeParams("insp-1"),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).storagePath).toMatch(/^insp-1\/photo\/[0-9a-f-]{36}\.jpg$/);
+  });
+
+  it("a file extension with path characters falls back to bin", async () => {
+    const res = await POST(
+      makeRequest({ fileName: "x.jpg/../../reports/y", type: "photo" }),
+      makeParams("insp-1"),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).storagePath).toMatch(/^insp-1\/photo\/[0-9a-f-]{36}\.bin$/);
+  });
+
   it("uses type as label when label not provided", async () => {
     const res = await POST(
       makeRequest({ fileName: "video.mp4", type: "video" }),

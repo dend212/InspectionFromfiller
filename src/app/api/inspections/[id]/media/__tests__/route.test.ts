@@ -164,9 +164,9 @@ describe("POST /api/inspections/[id]/media", () => {
   });
 
   it("creates media record and returns 201", async () => {
-    const record = { id: "m1", type: "photo", storagePath: "path", label: null, sortOrder: 0, createdAt: new Date().toISOString() };
+    const record = { id: "m1", type: "photo", storagePath: "insp-1/photo/x.jpg", label: null, sortOrder: 0, createdAt: new Date().toISOString() };
     mockDbInsert.mockResolvedValueOnce([record]);
-    const res = await POST(makeRequest({ storagePath: "path", type: "photo", label: "Tank Photo" }), makeParams("insp-1"));
+    const res = await POST(makeRequest({ storagePath: "insp-1/photo/x.jpg", type: "photo", label: "Tank Photo" }), makeParams("insp-1"));
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.id).toBe("m1");
@@ -174,12 +174,40 @@ describe("POST /api/inspections/[id]/media", () => {
   });
 
   it("does not create signed URL for video type", async () => {
-    const record = { id: "m2", type: "video", storagePath: "path", label: null };
+    const record = { id: "m2", type: "video", storagePath: "insp-1/video/x.mp4", label: null };
     mockDbInsert.mockResolvedValueOnce([record]);
-    const res = await POST(makeRequest({ storagePath: "path", type: "video" }), makeParams("insp-1"));
+    const res = await POST(makeRequest({ storagePath: "insp-1/video/x.mp4", type: "video" }), makeParams("insp-1"));
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.signedUrl).toBeNull();
+  });
+
+  it("returns 400 for a path outside the inspection folder", async () => {
+    for (const storagePath of [
+      "reports/insp-1/report.pdf",
+      "insp-2/photo/x.jpg",
+      "insp-1/../reports/x.pdf",
+    ]) {
+      const res = (await POST(
+        makeRequest({ storagePath, type: "photo" }),
+        makeParams("insp-1"),
+      )) as Response;
+      expect(res.status).toBe(400);
+      const body = JSON.stringify(await res.json());
+      expect(body).toContain("Invalid storage path");
+      expect(body).not.toContain(storagePath);
+    }
+    expect(mockDbInsert).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for an unknown type", async () => {
+    const res = (await POST(
+      makeRequest({ storagePath: "insp-1/photo/x.jpg", type: "document" }),
+      makeParams("insp-1"),
+    )) as Response;
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("type must be photo or video");
+    expect(mockDbInsert).not.toHaveBeenCalled();
   });
 });
 

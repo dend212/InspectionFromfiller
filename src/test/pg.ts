@@ -30,13 +30,13 @@ type Claims = { sub: string; user_role?: string };
 export async function asAuthenticated<T>(
   sql: postgres.Sql,
   claims: Claims,
-  fn: (tx: postgres.TransactionSql) => Promise<T>,
+  fn: (tx: postgres.Sql) => Promise<T>,
 ): Promise<T> {
   return sql.begin(async (tx) => {
     // TransactionSql loses its call signature through Omit in postgres' typings; it is callable at runtime
     const q = tx as unknown as postgres.Sql;
     await q`SET LOCAL ROLE authenticated`;
     await q`SELECT set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`;
-    return fn(tx);
+    return fn(q);
   }) as Promise<T>;
 }

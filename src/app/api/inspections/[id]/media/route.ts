@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { inspectionMedia, inspections } from "@/lib/db/schema";
+import { isInspectionStoragePath } from "@/lib/inspection-media-path";
 import { checkInspectionAccess } from "@/lib/supabase/auth-helpers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -82,6 +83,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (!storagePath || !type) {
     return NextResponse.json({ error: "storagePath and type are required" }, { status: 400 });
+  }
+
+  if (type !== "photo" && type !== "video") {
+    return NextResponse.json({ error: "type must be photo or video" }, { status: 400 });
+  }
+
+  // Only objects inside this inspection's own folder (never reports/ or another inspection's)
+  if (!isInspectionStoragePath(id, storagePath)) {
+    return NextResponse.json({ error: "Invalid storage path" }, { status: 400 });
   }
 
   const [record] = await db

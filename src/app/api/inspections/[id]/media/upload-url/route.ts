@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { inspections } from "@/lib/db/schema";
+import { safeSectionLabel } from "@/lib/inspection-media-path";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkInspectionAccess } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -66,8 +67,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // Sanitize: use only the file extension from the original name
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "bin";
-  const section = label ?? type;
+  const rawExt = fileName.split(".").pop()?.toLowerCase() ?? "bin";
+  const ext = /^[a-z0-9]{1,10}$/.test(rawExt) ? rawExt : "bin";
+  const section = safeSectionLabel(label, type);
   const storagePath = `${id}/${section}/${crypto.randomUUID()}.${ext}`;
 
   // Videos use TUS resumable upload from the browser; no signed URL needed.

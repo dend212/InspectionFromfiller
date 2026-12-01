@@ -199,8 +199,8 @@ describePg("migration 0017 (real Postgres)", () => {
   it("storage policies: tech may write inside an inspection folder but not under reports/; role claim required", async () => {
     const ok = `${INSP}/septic-tank/a.jpg`;
     const rep = `reports/${INSP}/report.pdf`;
-    const ins = (name: string) => (tx: postgres.TransactionSql) =>
-      (tx as unknown as postgres.Sql)`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', ${name})`;
+    const ins = (name: string) => (tx: postgres.Sql) =>
+      tx`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', ${name})`;
 
     await asAuthenticated(sql, techClaims, ins(ok));
     expect(await sqlstate(() => asAuthenticated(sql, techClaims, ins(rep)))).toBe("42501");
@@ -215,15 +215,13 @@ describePg("migration 0017 (real Postgres)", () => {
     const upd = await asAuthenticated(
       sql,
       techClaims,
-      (tx) =>
-        (tx as unknown as postgres.Sql)`UPDATE storage.objects SET name = name WHERE name = ${rep} RETURNING id`,
+      (tx) => tx`UPDATE storage.objects SET name = name WHERE name = ${rep} RETURNING id`,
     );
     expect(upd).toHaveLength(0);
     const del = await asAuthenticated(
       sql,
       techClaims,
-      (tx) =>
-        (tx as unknown as postgres.Sql)`DELETE FROM storage.objects WHERE name = ${rep} RETURNING id`,
+      (tx) => tx`DELETE FROM storage.objects WHERE name = ${rep} RETURNING id`,
     );
     expect(del).toHaveLength(0);
     const still = await sql`SELECT 1 FROM storage.objects WHERE name = ${rep}`;
@@ -233,23 +231,20 @@ describePg("migration 0017 (real Postgres)", () => {
     const seen = await asAuthenticated(
       sql,
       techClaims,
-      (tx) =>
-        (tx as unknown as postgres.Sql)`SELECT name FROM storage.objects WHERE bucket_id = 'inspection-media'`,
+      (tx) => tx`SELECT name FROM storage.objects WHERE bucket_id = 'inspection-media'`,
     );
     expect(seen.length).toBeGreaterThanOrEqual(2);
     const unseen = await asAuthenticated(
       sql,
       { sub: TECH },
-      (tx) =>
-        (tx as unknown as postgres.Sql)`SELECT name FROM storage.objects WHERE bucket_id = 'inspection-media'`,
+      (tx) => tx`SELECT name FROM storage.objects WHERE bucket_id = 'inspection-media'`,
     );
     expect(unseen).toHaveLength(0);
 
     const delOwn = await asAuthenticated(
       sql,
       techClaims,
-      (tx) =>
-        (tx as unknown as postgres.Sql)`DELETE FROM storage.objects WHERE name = ${ok} RETURNING id`,
+      (tx) => tx`DELETE FROM storage.objects WHERE name = ${ok} RETURNING id`,
     );
     expect(delOwn).toHaveLength(1);
     await sql`DELETE FROM storage.objects`;
