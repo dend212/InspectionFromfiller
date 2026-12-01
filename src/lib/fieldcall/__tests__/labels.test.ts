@@ -5,7 +5,13 @@ import type {
   FieldcallPhotoReason,
 } from "@/types/fieldcall-import";
 import { ADEQ_KEYS } from "../contract";
-import { ADEQ_KEY_LABELS, issueText, PHOTO_REASON_TEXT, RETRYABLE_PHOTO_REASONS } from "../labels";
+import {
+  ADEQ_KEY_LABELS,
+  issueText,
+  PHOTO_REASON_TEXT,
+  RETRYABLE_PHOTO_REASONS,
+  retryResultText,
+} from "../labels";
 
 const at = "2026-12-01T10:00:00.000Z";
 const KINDS: FieldcallIssueKind[] = [
@@ -32,7 +38,7 @@ describe("labels", () => {
     for (const key of Object.values(ADEQ_KEYS)) expect(ADEQ_KEY_LABELS[key]).toBeTruthy();
   });
   it("has text for every photo reason, and retries only the fixable ones", () => {
-    expect(REASONS).toHaveLength(13);
+    expect(REASONS).toHaveLength(14);
     for (const r of REASONS) expect(PHOTO_REASON_TEXT[r].length).toBeGreaterThan(5);
     expect([...RETRYABLE_PHOTO_REASONS].sort()).toEqual([
       "expired",
@@ -113,5 +119,49 @@ describe("issueText", () => {
       "(not usable)",
     );
     expect(issueText({ kind: "override", at })).toContain("some required items");
+  });
+});
+
+describe("retryResultText", () => {
+  const IN = "adeq.tank.inlet_baffle";
+  const OUT = "adeq.tank.outlet_baffle";
+  it("only copied", () => {
+    expect(retryResultText({ copied: 2, already: 0, failed: [] })).toEqual({
+      level: "success",
+      text: "2 photos copied.",
+    });
+    expect(retryResultText({ copied: 1, already: 1, failed: [] }).text).toBe("1 photo copied.");
+  });
+  it("copied and failed", () => {
+    expect(
+      retryResultText({ copied: 1, already: 0, failed: [{ key: OUT, reason: "rejected" }] }),
+    ).toEqual({
+      level: "warning",
+      text: `1 photo copied, 1 could not be copied: Outlet baffle: ${PHOTO_REASON_TEXT.rejected}.`,
+    });
+  });
+  it("only failed, two of them", () => {
+    expect(
+      retryResultText({
+        copied: 0,
+        already: 0,
+        failed: [
+          { key: IN, reason: "gone" },
+          { key: OUT, reason: "missing" },
+        ],
+      }),
+    ).toEqual({
+      level: "error",
+      text: `2 photos could not be copied: Inlet baffle: ${PHOTO_REASON_TEXT.gone}; Outlet baffle: ${PHOTO_REASON_TEXT.missing}.`,
+    });
+  });
+  it("nothing to do", () => {
+    expect(retryResultText({ copied: 0, already: 2, failed: [] })).toEqual({
+      level: "success",
+      text: "The photos are already copied.",
+    });
+  });
+  it("gone reads plainly", () => {
+    expect(PHOTO_REASON_TEXT.gone).toBe("it isn't available in FieldCall any more");
   });
 });

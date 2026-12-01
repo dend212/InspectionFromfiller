@@ -3,13 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FieldcallImportIssue } from "@/types/fieldcall-import";
 
-const { mockRefresh, mockSuccess, mockError } = vi.hoisted(() => ({
+const { mockRefresh, mockSuccess, mockError, mockWarning } = vi.hoisted(() => ({
+  mockWarning: vi.fn(),
   mockRefresh: vi.fn(),
   mockSuccess: vi.fn(),
   mockError: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mockRefresh, push: vi.fn() }) }));
-vi.mock("sonner", () => ({ toast: { success: mockSuccess, error: mockError, warning: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: mockSuccess, error: mockError, warning: mockWarning },
+}));
 
 import { FieldcallImportBanner } from "../fieldcall-import-banner";
 
@@ -183,7 +186,7 @@ describe("FieldcallImportBanner", () => {
       expect(fetchMock).toHaveBeenCalledWith(`/api/inspections/${ID}/fieldcall/photos`, {
         method: "POST",
       });
-      await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith("Copied 2 photos."));
+      await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith("2 photos copied."));
       expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
     it("one photo is singular", async () => {
@@ -195,7 +198,7 @@ describe("FieldcallImportBanner", () => {
         />,
       );
       await userEvent.setup().click(screen.getByRole("button", { name: "Retry photos" }));
-      await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith("Copied 1 photo."));
+      await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith("1 photo copied."));
     });
     it("nothing new copied but some still failing: says so and still refreshes", async () => {
       fetchMock.mockResolvedValueOnce(
@@ -214,7 +217,29 @@ describe("FieldcallImportBanner", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: "Retry photos" }));
       await waitFor(() =>
         expect(mockError).toHaveBeenCalledWith(
-          "The photos still couldn't be copied. The note above says why.",
+          "1 photo could not be copied: Inlet baffle: it couldn't be downloaded.",
+        ),
+      );
+      expect(mockRefresh).toHaveBeenCalled();
+    });
+    it("one copied and one that can't be: both are said, with the real reason", async () => {
+      fetchMock.mockResolvedValueOnce(
+        reply(200, {
+          copied: 1,
+          already: 0,
+          failed: [{ key: "adeq.tank.outlet_baffle", reason: "gone" }],
+        }),
+      );
+      render(
+        <FieldcallImportBanner
+          {...base}
+          issues={[issue({ key: "adeq.tank.inlet_baffle", reason: "still_copying" })]}
+        />,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Retry photos" }));
+      await waitFor(() =>
+        expect(mockWarning).toHaveBeenCalledWith(
+          "1 photo copied, 1 could not be copied: Outlet baffle: it isn't available in FieldCall any more.",
         ),
       );
       expect(mockRefresh).toHaveBeenCalled();

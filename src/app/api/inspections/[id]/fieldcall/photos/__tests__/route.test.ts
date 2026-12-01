@@ -127,7 +127,23 @@ describe("POST /api/inspections/[id]/fieldcall/photos", () => {
     const res = await call();
     expect(await res.json()).toEqual({ copied: 1, already: 1, failed: [] });
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(m.retry).toHaveBeenCalledWith({ id: ID, fcpJobId: JOB, fcpJobNumber: "J260176" });
+    expect(m.retry).toHaveBeenCalledWith({
+      id: ID,
+      fcpJobId: JOB,
+      fcpJobNumber: "J260176",
+      importIssues: [],
+    });
+  });
+  it("hands the stored issues to the retry so every marker can be settled", async () => {
+    const marker = {
+      kind: "photo",
+      key: "adeq.tank.inlet_baffle",
+      reason: "still_copying",
+      at: "2026-12-01T09:00:00.000Z",
+    };
+    m.load.mockResolvedValue(linked({ fcpImportIssues: [marker] }));
+    await call();
+    expect(m.retry.mock.calls[0][0].importIssues).toEqual([marker]);
   });
   it("passes failed photos through with their reason", async () => {
     m.retry.mockResolvedValue({

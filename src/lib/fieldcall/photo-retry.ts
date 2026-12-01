@@ -1,8 +1,13 @@
 import "server-only";
-import type { FieldcallPhotoRetryResponse } from "@/types/fieldcall-import";
+import type {
+  FieldcallImportIssue,
+  FieldcallPhotoReason,
+  FieldcallPhotoRetryResponse,
+} from "@/types/fieldcall-import";
 import { getFieldcallPayload } from "./client";
 import { FieldcallError } from "./errors";
 import { replacePhotoIssues } from "./import-store";
+import { PHOTO_KEYS } from "./contract";
 import { photoTargetsOf, techShortNamesOf } from "./map-job";
 import { sourceRefsOf } from "./photo-issues";
 import {
@@ -31,35 +36,67 @@ const defaultDeps: RetryDeps = {
   now: () => new Date(),
 };
 
+/** What FieldCall now says about a photo that could not be copied */
+function whyNotCopied(
+  result: Awaited<ReturnType<typeof getFieldcallPayload>>,
+  key: (typeof PHOTO_KEYS)[number],
+): FieldcallPhotoReason {
+  if (result.kind !== "full") return "gone";
+  const status = result.payload.onSite.answers[key]?.photo?.status;
+  return status === "rejected" || status === "missing" ? status : "gone";
+}
+
 /**
  * Fetches the job's payload again and copies the baffle photos that have no inspection_media row
  * yet (photos already copied are skipped by copyFieldcallPhotos), then updates the stored issue
- * list. Throws FieldcallError for FieldCall failures and for a job whose checklist this app
- * cannot read (not_ready is reused for that, so the route answers "not importable").
+ * list. Every baffle photo that still carries a "still copying" marker gets a result: copied,
+ * already there, or a failure with the real reason (FieldCall's photo status, or "gone"), so a
+ * marker can never outlive a retry. Throws FieldcallError for FieldCall failures and for a job whose
+ * checklist this app cannot read (not_ready is reused for that, so the route answers "not
+ * importable"); with markers to settle, a header-only answer settles them as "gone" instead.
  */
 export async function retryFieldcallPhotos(
-  inspection: { id: string; fcpJobId: string; fcpJobNumber: string | null },
+  inspection: {
+    id: string;
+    fcpJobId: string;
+    fcpJobNumber: string | null;
+    importIssues?: readonly FieldcallImportIssue[];
+  },
   deps: RetryDeps = defaultDeps,
 ): Promise<FieldcallPhotoRetryResponse> {
   const result = await deps.getPayload(inspection.fcpJobId);
-  if (result.kind !== "full") throw new FieldcallError("not_ready");
+  const markers = new Set<string>(
+    (inspection.importIssues ?? [])
+      .filter((i) => i.kind === "photo" && i.reason === "still_copying" && i.key)
+      .map((i) => i.key as string),
+  );
+  const markedKeys = PHOTO_KEYS.filter((k) => markers.has(k));
+  if (result.kind !== "full" && markedKeys.length === 0) throw new FieldcallError("not_ready");
   const targets = photoTargetsOf(result);
-  const base = result.payload;
 
   const refetchPhoto: PhotoCopyDeps["refetchPhoto"] = async (key) => {
     const fresh = await deps.getPayload(inspection.fcpJobId);
     return photoTargetsOf(fresh).find((t) => t.key === key)?.photo ?? null;
   };
-  const results = await copyFieldcallPhotos(
-    {
-      inspectionId: inspection.id,
-      jobNumber: inspection.fcpJobNumber ?? base.job.number,
-      inspectionDate: base.job.inspectionDate,
-      techShortNames: techShortNamesOf(base.techs),
-      targets,
-    },
-    deps.copyDeps(refetchPhoto),
-  );
+  let results: PhotoCopyResult[] = [];
+  if (result.kind === "full") {
+    const base = result.payload;
+    results = await copyFieldcallPhotos(
+      {
+        inspectionId: inspection.id,
+        jobNumber: inspection.fcpJobNumber ?? base.job.number,
+        inspectionDate: base.job.inspectionDate,
+        techShortNames: techShortNamesOf(base.techs),
+        targets,
+      },
+      deps.copyDeps(refetchPhoto),
+    );
+  }
+  // a marker for a photo with no result gets the truth from FieldCall's own answer
+  for (const key of markedKeys) {
+    if (results.some((r) => r.key === key)) continue;
+    results.push({ key, status: "failed", reason: whyNotCopied(result, key) });
+  }
   await deps.recordIssues(inspection.id, results, deps.now().toISOString(), sourceRefsOf(targets));
   return {
     copied: results.filter((r) => r.status === "copied").length,

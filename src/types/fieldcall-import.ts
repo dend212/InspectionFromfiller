@@ -32,6 +32,8 @@ export type FieldcallPhotoReason =
   | "undecodable"
   | "store_failed"
   | "same_photo_both_baffles"
+  /** FieldCall no longer has this photo or its answer at all (a retry found nothing to copy) */
+  | "gone"
   /** written with the draft before the copy starts; replaced by the copy result. Seen only if the import was cut short */
   | "still_copying";
 

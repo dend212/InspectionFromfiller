@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { issueText, RETRYABLE_PHOTO_REASONS } from "@/lib/fieldcall/labels";
+import { issueText, RETRYABLE_PHOTO_REASONS, retryResultText } from "@/lib/fieldcall/labels";
 import type { FieldcallImportIssue, FieldcallPhotoRetryResponse } from "@/types/fieldcall-import";
 
 export const COMMENTS_NOTE =
@@ -60,13 +60,8 @@ export function FieldcallImportBanner({
         return;
       }
       const result = body as FieldcallPhotoRetryResponse;
-      if (result.copied > 0) {
-        toast.success(`Copied ${result.copied} photo${result.copied === 1 ? "" : "s"}.`);
-      } else if (result.failed.length > 0) {
-        toast.error("The photos still couldn't be copied. The note above says why.");
-      } else {
-        toast.success("The photos are already copied.");
-      }
+      const { level, text } = retryResultText(result);
+      toast[level](text);
       router.refresh();
     } catch {
       toast.error("Couldn't reach the server. Try again.");

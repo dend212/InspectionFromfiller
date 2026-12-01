@@ -32,6 +32,7 @@ export const PHOTO_REASON_TEXT: Record<FieldcallPhotoReason, string> = {
   undecodable: "the file is damaged",
   store_failed: "it couldn't be saved",
   same_photo_both_baffles: "the same photo was used for both baffles",
+  gone: "it isn't available in FieldCall any more",
   still_copying: "the import stopped before it was copied, use Retry photos",
 };
 
@@ -91,4 +92,34 @@ export function issueText(issue: FieldcallImportIssue): string {
     default:
       return "Something from FieldCall couldn't be imported.";
   }
+}
+
+/** What the Retry photos button tells the person. Pure and browser-safe. */
+export function retryResultText(result: {
+  copied: number;
+  already: number;
+  failed: ReadonlyArray<{ key: string; reason: string }>;
+}): { level: "success" | "warning" | "error"; text: string } {
+  const photos = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
+  if (result.failed.length === 0) {
+    return {
+      level: "success",
+      text:
+        result.copied > 0 ? `${photos(result.copied)} copied.` : "The photos are already copied.",
+    };
+  }
+  const why = result.failed
+    .map((f) => {
+      const label = (ADEQ_KEY_LABELS as Record<string, string | undefined>)[f.key] ?? "A photo";
+      const reason = (PHOTO_REASON_TEXT as Record<string, string | undefined>)[f.reason];
+      return `${label}: ${reason ?? "it couldn't be copied"}`;
+    })
+    .join("; ");
+  if (result.copied > 0) {
+    return {
+      level: "warning",
+      text: `${photos(result.copied)} copied, ${result.failed.length} could not be copied: ${why}.`,
+    };
+  }
+  return { level: "error", text: `${photos(result.failed.length)} could not be copied: ${why}.` };
 }

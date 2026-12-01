@@ -141,6 +141,119 @@ describe("retryFieldcallPhotos", () => {
     await expect(retryFieldcallPhotos(INSPECTION, deps)).rejects.toBeInstanceOf(FieldcallError);
   });
 
+  describe("a marker is always replaced by the truth", () => {
+    const marker = (key: string) => ({
+      kind: "photo" as const,
+      key,
+      reason: "still_copying" as const,
+      at: "2026-12-01T09:00:00.000Z",
+    });
+    const INLET = ADEQ_KEYS.inletBaffle;
+    const OUTLET = ADEQ_KEYS.outletBaffle;
+    const payloadWith = (inlet: unknown, outlet: unknown = undefined) => {
+      const r = withPhotos();
+      const a = r.payload.onSite.answers as Record<string, { photo: unknown } | undefined>;
+      if (inlet !== undefined) {
+        const x = a[INLET];
+        if (x) x.photo = inlet;
+      }
+      if (outlet !== undefined) {
+        const x = a[OUTLET];
+        if (x) x.photo = outlet;
+      }
+      return r;
+    };
+    const run = async (r: ReturnType<typeof withPhotos> | "header_only", keys: string[]) => {
+      const t = await mk({
+        getPayload: vi.fn(async () =>
+          r === "header_only"
+            ? {
+                kind: "header_only" as const,
+                header: withPhotos().payload,
+                contractVersion: 2,
+                jobUrl: null,
+              }
+            : r,
+        ),
+      });
+      const out = await retryFieldcallPhotos(
+        { ...INSPECTION, importIssues: keys.map(marker) },
+        t.deps,
+      );
+      return { out, record: t.record };
+    };
+    const recorded = (record: { mock: { calls: unknown[][] } }) =>
+      record.mock.calls[0][1] as Array<{ key: string; status: string; reason?: string }>;
+
+    it("FieldCall now says the photo is rejected: a failed result with that reason", async () => {
+      const { out, record } = await run(payloadWith({ status: "rejected" }), [INLET]);
+      expect(out.failed).toContainEqual({ key: INLET, reason: "rejected" });
+      expect(recorded(record)).toContainEqual({ key: INLET, status: "failed", reason: "rejected" });
+    });
+    it("FieldCall now says the photo is missing", async () => {
+      const { out } = await run(payloadWith({ status: "missing" }), [INLET]);
+      expect(out.failed).toContainEqual({ key: INLET, reason: "missing" });
+    });
+    it("no photo at all, or no answer any more: not available in FieldCall any more", async () => {
+      const a = await run(payloadWith(null), [INLET]);
+      expect(a.out.failed).toContainEqual({ key: INLET, reason: "gone" });
+      const r = withPhotos();
+      delete (r.payload.onSite.answers as Record<string, unknown>)[OUTLET];
+      const b = await run(r, [OUTLET]);
+      expect(b.out.failed).toContainEqual({ key: OUTLET, reason: "gone" });
+    });
+    it("a header-only answer settles the markers instead of leaving them", async () => {
+      const { out, record } = await run("header_only", [INLET, OUTLET]);
+      expect(out.failed).toEqual([
+        { key: INLET, reason: "gone" },
+        { key: OUTLET, reason: "gone" },
+      ]);
+      expect(recorded(record)).toHaveLength(2);
+    });
+    it("a usable photo is copied and the other marker gets its failure, all in one record", async () => {
+      const { out, record } = await run(payloadWith(undefined, { status: "rejected" }), [
+        INLET,
+        OUTLET,
+      ]);
+      expect(out).toEqual({
+        copied: 1,
+        already: 0,
+        failed: [{ key: OUTLET, reason: "rejected" }],
+      });
+      expect(record).toHaveBeenCalledTimes(1);
+    });
+    it("a photo that is already there is reported as already", async () => {
+      const t = await mk(
+        {},
+        new Set(photoTargetsOf(withPhotos()).map((x) => `fcp-item:${x.itemId}`)),
+      );
+      const out = await retryFieldcallPhotos(
+        { ...INSPECTION, importIssues: [marker(INLET)] },
+        t.deps,
+      );
+      expect(out).toEqual({ copied: 0, already: 2, failed: [] });
+    });
+    it("only keys that carry a marker get a synthesised result", async () => {
+      const { out } = await run(payloadWith({ status: "rejected" }, { status: "rejected" }), [
+        INLET,
+      ]);
+      expect(out.failed).toEqual([{ key: INLET, reason: "rejected" }]);
+    });
+    it("header-only with no marker still throws not_ready", async () => {
+      const t = await mk({
+        getPayload: vi.fn(async () => ({
+          kind: "header_only" as const,
+          header: withPhotos().payload,
+          contractVersion: 2,
+          jobUrl: null,
+        })),
+      });
+      await expect(
+        retryFieldcallPhotos({ ...INSPECTION, importIssues: [] }, t.deps),
+      ).rejects.toMatchObject({ code: "not_ready" });
+    });
+  });
+
   it("tech names match what the import writes", () => {
     expect(techShortNamesOf([{ name: "Mike  Ruiz" }, { name: "Mike Ruiz" }, { name: "Ana" }])).toBe(
       "Mike R., Ana",

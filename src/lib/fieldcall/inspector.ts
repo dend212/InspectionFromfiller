@@ -27,8 +27,7 @@ export function chooseInspector(args: {
   return { kind: "required" };
 }
 
-const norm = (email: string | null | undefined): string =>
-  (usableEmail(email) ?? "").toLowerCase();
+const norm = (email: string | null | undefined): string => (usableEmail(email) ?? "").toLowerCase();
 
 /** Lower-cased, trimmed email equality against any FieldCall tech email */
 export function isOnJob(

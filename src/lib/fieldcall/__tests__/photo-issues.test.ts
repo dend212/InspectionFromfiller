@@ -100,3 +100,21 @@ describe("applyPhotoResults", () => {
     ).toHaveLength(100);
   });
 });
+
+describe("a marker settled by FieldCall's real answer", () => {
+  it("'gone' replaces a still_copying marker for that key and nothing else", () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const out = applyPhotoResults(
+      [
+        { kind: "photo", key: "adeq.tank.inlet_baffle", reason: "still_copying", at },
+        { kind: "photo", key: "adeq.tank.outlet_baffle", reason: "still_copying", at },
+      ],
+      [{ key: "adeq.tank.inlet_baffle", status: "failed", reason: "gone" }],
+      at,
+    );
+    expect(out.map((i) => `${i.key}:${i.reason}`)).toEqual([
+      "adeq.tank.outlet_baffle:still_copying",
+      "adeq.tank.inlet_baffle:gone",
+    ]);
+  });
+});

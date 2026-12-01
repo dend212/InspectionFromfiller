@@ -65,6 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       id: inspection.id,
       fcpJobId: inspection.fcpJobId,
       fcpJobNumber: inspection.fcpJobNumber,
+      importIssues: inspection.fcpImportIssues,
     });
     return NextResponse.json<FieldcallPhotoRetryResponse>(result, {
       headers: { "Cache-Control": "no-store" },
