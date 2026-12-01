@@ -4,13 +4,17 @@
  * whitespace collapse and case-folding. Never logs: callers log `reason` codes only.
  */
 
-export type SkipReason = "empty" | "ambiguous" | "unknown_option" | "out_of_range" | "invalid_apn";
+import { type MapResult, skip } from "@/lib/import-text";
 
-export type MapResult<T extends string = string> =
-  | { ok: true; value: T }
-  | { ok: false; reason: SkipReason };
-
-const skip = (reason: SkipReason): { ok: false; reason: SkipReason } => ({ ok: false, reason });
+export type { MapResult, SkipReason } from "@/lib/import-text";
+// The shared text and address helpers live in @/lib/import-text; the old Workiz names stay.
+export {
+  FREE_TEXT_MAX_CHARS,
+  formatCity as formatWorkizCity,
+  formatStreet as formatWorkizStreet,
+  formatZip as formatWorkizZip,
+  mapFreeText,
+} from "@/lib/import-text";
 
 export function normalizeOption(raw: string): string {
   return raw.trim().replace(/\s+/g, " ").toLowerCase();
@@ -68,38 +72,4 @@ export function mapCondition(
     "operational w/concerns": "operational_with_concerns",
     "non-operational": "not_operational",
   });
-}
-
-export const FREE_TEXT_MAX_CHARS = 4000;
-const NONE_ANSWER = /^(none|n\/?a|no concerns?)\.?$/i;
-
-/** Tech notes: whitespace trimmed, internal newlines kept, capped at 4,000 chars */
-export function mapFreeText(raw: string, opts: { dropNoneAnswers?: boolean } = {}): MapResult {
-  const text = raw.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim();
-  if (!text) return skip("empty");
-  if (opts.dropNoneAnswers && NONE_ANSWER.test(text)) return skip("empty");
-  return { ok: true, value: text.slice(0, FREE_TEXT_MAX_CHARS) };
-}
-
-const collapse = (value: string): string => value.replace(/\s+/g, " ").trim();
-
-/** "100 E Example Rd" + "12" → "100 E Example Rd #12" */
-export function formatWorkizStreet(address: string, unit: string): string {
-  const street = collapse(address);
-  const unitText = collapse(unit).replace(/^#\s*/, "");
-  if (!street) return "";
-  return unitText ? `${street} #${unitText}` : street;
-}
-
-/** Title-cases only an all-lower or all-upper value ("laveen" → "Laveen"); mixed case is kept */
-export function formatWorkizCity(city: string): string {
-  const text = collapse(city);
-  if (text !== text.toLowerCase() && text !== text.toUpperCase()) return text;
-  return text.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
-}
-
-/** `^\d{5}(-\d{4})?$` → first five digits; anything else → null (no fill, no chip) */
-export function formatWorkizZip(zip: string): string | null {
-  const text = zip.trim();
-  return /^\d{5}(-\d{4})?$/.test(text) ? text.slice(0, 5) : null;
 }
