@@ -12,6 +12,7 @@ const {
   mockDbSelectMedia,
   mockDbSelectProfile,
   mockDbUpdate,
+  mockSet,
   mockCreateSignedUrl,
   mockGenerateReport,
   mockUploadReport,
@@ -23,6 +24,7 @@ const {
   const mockDbSelectMedia = vi.fn();
   const mockDbSelectProfile = vi.fn();
   const mockDbUpdate = vi.fn();
+  const mockSet = vi.fn().mockReturnThis();
   const mockCreateSignedUrl = vi.fn();
   const mockGenerateReport = vi.fn();
   const mockUploadReport = vi.fn();
@@ -39,9 +41,19 @@ const {
   });
 
   return {
-    mockGetUser, mockGetSession, mockCreateClient, mockCreateAdminClient,
-    mockDbSelect, mockDbSelectMedia, mockDbSelectProfile, mockDbUpdate,
-    mockCreateSignedUrl, mockGenerateReport, mockUploadReport, mockBuildDownloadFilename,
+    mockGetUser,
+    mockGetSession,
+    mockCreateClient,
+    mockCreateAdminClient,
+    mockDbSelect,
+    mockDbSelectMedia,
+    mockDbSelectProfile,
+    mockDbUpdate,
+    mockSet,
+    mockCreateSignedUrl,
+    mockGenerateReport,
+    mockUploadReport,
+    mockBuildDownloadFilename,
   };
 });
 
@@ -74,7 +86,7 @@ vi.mock("@/lib/db", () => {
     return chain;
   };
   const updateChain = {
-    set: vi.fn().mockReturnThis(),
+    set: mockSet,
     where: vi.fn().mockReturnThis(),
     returning: vi.fn(() => mockDbUpdate()),
   };
@@ -237,13 +249,24 @@ describe("POST /api/inspections/[id]/finalize", () => {
 
   it("accepts selectedMediaIds to filter photos", async () => {
     mockDbSelectMedia.mockResolvedValueOnce([
-      { id: "m1", type: "photo", storagePath: "path1", label: null, sortOrder: 0, createdAt: new Date() },
-      { id: "m2", type: "photo", storagePath: "path2", label: null, sortOrder: 1, createdAt: new Date() },
+      {
+        id: "m1",
+        type: "photo",
+        storagePath: "path1",
+        label: null,
+        sortOrder: 0,
+        createdAt: new Date(),
+      },
+      {
+        id: "m2",
+        type: "photo",
+        storagePath: "path2",
+        label: null,
+        sortOrder: 1,
+        createdAt: new Date(),
+      },
     ]);
-    const res = await POST(
-      makeRequest({ selectedMediaIds: ["m1"] }),
-      makeParams("insp-1"),
-    );
+    const res = await POST(makeRequest({ selectedMediaIds: ["m1"] }), makeParams("insp-1"));
     expect(res.status).toBe(200);
   });
 
@@ -254,4 +277,15 @@ describe("POST /api/inspections/[id]/finalize", () => {
     const res = await POST(makeRequest(), makeParams("insp-1"));
     expect(res.status).toBe(403);
   });
+});
+
+it("clears FieldCall report sync fields on transition", async () => {
+  await POST(makeRequest(), makeParams("insp-1"));
+  expect(mockSet).toHaveBeenCalledWith(
+    expect.objectContaining({
+      fcpReportSyncStatus: null,
+      fcpReportSyncError: null,
+      fcpReportSyncUpdatedAt: null,
+    }),
+  );
 });

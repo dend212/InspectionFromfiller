@@ -4,7 +4,7 @@ import type { MediaRecord } from "@/components/inspection/media-gallery";
 import { db } from "@/lib/db";
 import { inspectionMedia, inspections, profiles } from "@/lib/db/schema";
 import { generateReport } from "@/lib/pdf/generate-report";
-import { buildDownloadFilename, uploadReport } from "@/lib/storage/pdf-storage";
+import { uploadReport } from "@/lib/storage/pdf-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { InspectionFormData } from "@/types/inspection";
@@ -79,9 +79,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     // Filter to selected photos if IDs provided, otherwise include all
     const selectedSet = selectedMediaIds ? new Set(selectedMediaIds) : null;
-    const filteredRows = selectedSet
-      ? mediaRows.filter((m) => selectedSet.has(m.id))
-      : mediaRows;
+    const filteredRows = selectedSet ? mediaRows.filter((m) => selectedSet.has(m.id)) : mediaRows;
 
     // Generate signed URLs for photos so buildPhotoPages can fetch them
     const storageAdmin = createAdminClient();
@@ -166,6 +164,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .set({
       status: "completed",
       completedAt: now,
+      fcpReportSyncStatus: null,
+      fcpReportSyncError: null,
+      fcpReportSyncUpdatedAt: null,
       finalizedPdfPath: storagePath,
       reviewedBy: user.id,
       updatedAt: now,

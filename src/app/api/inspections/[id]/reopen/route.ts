@@ -46,6 +46,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     .set({
       status: "in_review",
       completedAt: null,
+      fcpReportSyncStatus: null,
+      fcpReportSyncError: null,
+      fcpReportSyncUpdatedAt: null,
       finalizedPdfPath: null,
       reviewedBy: null,
       updatedAt: new Date(),
