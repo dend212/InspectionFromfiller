@@ -149,7 +149,8 @@ describe("access", () => {
   it("office_staff may import (default inspector used)", async () => {
     expect((await POST(post({ jobId: JOB_ID }))).status).toBe(201);
   });
-  it("maxDuration is 120", () => expect(maxDuration).toBe(120));
+  it("maxDuration is 300: the records lookup in after() has a 240 s budget and photo copies can be slow", () =>
+    expect(maxDuration).toBe(300));
 });
 
 describe("request body", () => {
@@ -405,7 +406,7 @@ describe("happy path", () => {
       jobNumber: "J260176",
       filled: countFilled(plan),
       photos: { copied: 2, failed: 0 },
-      issues: h.insert.mock.calls[0][0].fcpImportIssues.length,
+      issues: plan.issues.length,
       prefill: { status: "started", runId: "run-1" },
     });
     const [args] = h.copy.mock.calls[0];
@@ -455,6 +456,65 @@ describe("happy path", () => {
     expect((await res.json()).prefill).toEqual({ status: "failed" });
     expect(consoleText()).toContain("db error scope=create_run");
     expect(consoleText()).not.toContain("Pat Lopez");
+  });
+});
+
+describe("a import cut short still leaves a usable draft", () => {
+  const STILL_COPYING = [ADEQ_KEYS.inletBaffle, ADEQ_KEYS.outletBaffle].map((key) => ({
+    kind: "photo",
+    key,
+    reason: "still_copying",
+    at: expect.any(String),
+  }));
+  it("the draft row is created already marked 'photos still copying', one issue per photo to copy", async () => {
+    await POST(post({ jobId: JOB_ID }));
+    expect(h.insert.mock.calls[0][0].fcpImportIssues).toEqual(
+      expect.arrayContaining(STILL_COPYING),
+    );
+  });
+  it("the lookup run is created before the photo copy starts, the draft row before both", async () => {
+    await POST(post({ jobId: JOB_ID }));
+    const [insertAt] = h.insert.mock.invocationCallOrder;
+    const [runAt] = h.createRun.mock.invocationCallOrder;
+    const [copyAt] = h.copy.mock.invocationCallOrder;
+    expect(insertAt).toBeLessThan(runAt);
+    expect(runAt).toBeLessThan(copyAt);
+  });
+  it("a function killed during the copy leaves the draft, a queued lookup and the retryable marker behind", async () => {
+    h.copy.mockImplementation(() => new Promise(() => {})); // never settles: the function is killed here
+    void POST(post({ jobId: JOB_ID }));
+    await vi.waitFor(() => expect(h.copy).toHaveBeenCalled());
+    expect(h.insert).toHaveBeenCalledTimes(1);
+    expect(h.createRun).toHaveBeenCalledTimes(1);
+    expect(h.insert.mock.calls[0][0].fcpImportIssues).toEqual(
+      expect.arrayContaining(STILL_COPYING),
+    );
+  });
+  it("a finished copy still reports only real problems: the marker is not counted", async () => {
+    const body = await (await POST(post({ jobId: JOB_ID }))).json();
+    expect(body.issues).toBe(
+      h.insert.mock.calls[0][0].fcpImportIssues.filter(
+        (i: { reason?: string }) => i.reason !== "still_copying",
+      ).length,
+    );
+  });
+  it("a job with no photos gets no marker", async () => {
+    h.getPayload.mockResolvedValue(full());
+    h.copy.mockClear();
+    const noPhotos = full();
+    if (noPhotos.kind === "full") {
+      for (const a of Object.values(noPhotos.payload.onSite.answers)) {
+        if (a && "photo" in a) (a as { photo: unknown }).photo = null;
+      }
+    }
+    h.getPayload.mockResolvedValue(noPhotos);
+    await POST(post({ jobId: JOB_ID }));
+    expect(
+      h.insert.mock.calls[0][0].fcpImportIssues.some(
+        (i: { reason?: string }) => i.reason === "still_copying",
+      ),
+    ).toBe(false);
+    expect(h.copy).not.toHaveBeenCalled();
   });
 });
 

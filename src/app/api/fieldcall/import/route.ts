@@ -41,8 +41,9 @@ import type {
   FieldcallImportIssue,
 } from "@/types/fieldcall-import";
 
-// Photos are copied before the answer (up to 20 s each, in parallel); the prefill run continues in after()
-export const maxDuration = 120;
+// Photos are copied before the answer (up to 20 s each, in parallel); the records lookup continues
+// in after() with a 240 s budget. Same as the prefill route and the Workiz import
+export const maxDuration = 300;
 
 // Not exported: a route module may only export Next.js route fields
 const importBodySchema = z.strictObject({
@@ -214,7 +215,19 @@ export async function POST(request: Request) {
         apn: null,
         fcpJobId: plan.columns.fcpJobId,
         fcpJobNumber: plan.columns.fcpJobNumber,
-        fcpImportIssues: plan.issues,
+        // "Photos still copying" is written WITH the draft: if the function is killed during the
+        // copy, the draft shows Retry photos. The copy result replaces these markers below
+        fcpImportIssues: [
+          ...plan.issues,
+          ...plan.photoTargets.map(
+            (t): FieldcallImportIssue => ({
+              kind: "photo",
+              key: t.key,
+              reason: "still_copying",
+              at: now,
+            }),
+          ),
+        ],
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -225,7 +238,29 @@ export async function POST(request: Request) {
       return internalErrorResponse();
     }
 
-    // 7. Photos. The draft already exists, so nothing here can lose it
+    // 7. Address-driven prefill (permits, assessor), continued after the answer is sent. The run is
+    // created BEFORE the photos are copied: a function killed during the copy still leaves a lookup
+    // record (a queued run that never started is failed as stale after 5 minutes, then can be re-run)
+    let prefill: FieldcallImportCreated["prefill"];
+    if (!plan.prefillInput) {
+      prefill = { status: "skipped", reason: "address_unparseable" };
+    } else {
+      try {
+        const runId = await createRun({
+          inspectionId,
+          trigger: "fieldcall_import",
+          input: plan.prefillInput,
+          createdBy: user.id,
+        });
+        after(() => runPrefill(runId));
+        prefill = { status: "started", runId };
+      } catch (err) {
+        logDbError("create_run", err, {}, SCOPE);
+        prefill = { status: "failed" };
+      }
+    }
+
+    // 8. Photos. The draft already exists, so nothing here can lose it
     const targets = plan.photoTargets;
     let photoResults: PhotoCopyResult[] = [];
     if (targets.length > 0) {
@@ -264,26 +299,6 @@ export async function POST(request: Request) {
     const finalIssues = applyPhotoResults(plan.issues, photoResults, now);
     const copied = photoResults.filter((r) => r.status !== "failed").length;
     const failed = photoResults.filter((r) => r.status === "failed").length;
-
-    // 8. Address-driven prefill (permits, assessor), continued after the answer is sent
-    let prefill: FieldcallImportCreated["prefill"];
-    if (!plan.prefillInput) {
-      prefill = { status: "skipped", reason: "address_unparseable" };
-    } else {
-      try {
-        const runId = await createRun({
-          inspectionId,
-          trigger: "fieldcall_import",
-          input: plan.prefillInput,
-          createdBy: user.id,
-        });
-        after(() => runPrefill(runId));
-        prefill = { status: "started", runId };
-      } catch (err) {
-        logDbError("create_run", err, {}, SCOPE);
-        prefill = { status: "failed" };
-      }
-    }
 
     const filled = countFilled(plan);
     console.info(

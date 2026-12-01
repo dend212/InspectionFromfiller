@@ -31,12 +31,13 @@ describe("labels", () => {
     for (const key of Object.values(ADEQ_KEYS)) expect(ADEQ_KEY_LABELS[key]).toBeTruthy();
   });
   it("has text for every photo reason, and retries only the fixable ones", () => {
-    expect(REASONS).toHaveLength(12);
+    expect(REASONS).toHaveLength(13);
     for (const r of REASONS) expect(PHOTO_REASON_TEXT[r].length).toBeGreaterThan(5);
     expect([...RETRYABLE_PHOTO_REASONS].sort()).toEqual([
       "expired",
       "fetch_failed",
       "missing",
+      "still_copying",
       "store_failed",
     ]);
     for (const r of RETRYABLE_PHOTO_REASONS) expect(REASONS).toContain(r);

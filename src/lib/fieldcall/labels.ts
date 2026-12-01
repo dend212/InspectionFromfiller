@@ -32,6 +32,7 @@ export const PHOTO_REASON_TEXT: Record<FieldcallPhotoReason, string> = {
   undecodable: "the file is damaged",
   store_failed: "it couldn't be saved",
   same_photo_both_baffles: "the same photo was used for both baffles",
+  still_copying: "the import stopped before it was copied, use Retry photos",
 };
 
 /** Photo problems a second try can fix */
@@ -40,6 +41,7 @@ export const RETRYABLE_PHOTO_REASONS: ReadonlySet<string> = new Set([
   "fetch_failed",
   "store_failed",
   "missing",
+  "still_copying",
 ]);
 
 const INVALID_REASON_TEXT: Record<string, string> = {

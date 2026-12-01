@@ -30,7 +30,9 @@ export type FieldcallPhotoReason =
   | "unsupported_format"
   | "undecodable"
   | "store_failed"
-  | "same_photo_both_baffles";
+  | "same_photo_both_baffles"
+  /** written with the draft before the copy starts; replaced by the copy result. Seen only if the import was cut short */
+  | "still_copying";
 
 /**
  * One thing that could not be imported. `key` is an `adeq.*` key or a form path (token_rejected);

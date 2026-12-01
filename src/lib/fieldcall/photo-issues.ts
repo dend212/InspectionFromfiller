@@ -19,6 +19,7 @@ const REPLACED_BY_A_COPY_RESULT: ReadonlySet<string> = new Set([
   "unsupported_format",
   "undecodable",
   "store_failed",
+  "still_copying",
 ]);
 
 /**
