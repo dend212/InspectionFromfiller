@@ -78,6 +78,8 @@ export function FieldcallReportStatus({ inspectionId, status, error, updatedAt, 
       });
       const body = await res.json();
       if (!res.ok) toast.error(body.error || "FieldCall update failed.");
+      else if (body.status === "superseded")
+        toast.error("The report changed while FieldCall was updating. Refresh and try again.");
       else if (body.status === "done") toast.success("FieldCall report updated.");
       else toast.error("FieldCall update failed.");
     } catch {

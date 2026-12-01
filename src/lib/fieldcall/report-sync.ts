@@ -140,7 +140,7 @@ const sameDate = (a: Date | null, b: Date | null) =>
 export async function syncReportToFieldcall(
   input: SyncInput,
   overrides: Partial<SyncDeps> = {},
-): Promise<SyncOutcome | null> {
+): Promise<SyncOutcome | { status: "superseded" | "unrecorded"; error: null } | null> {
   const d = { ...defaults, ...overrides };
   const end = Math.min(input.deadline, d.now() + SYNC_BUDGET_MS);
   // Leave a small window for the guarded status write after a stalled dependency.
@@ -171,10 +171,13 @@ export async function syncReportToFieldcall(
           0,
           input.deadline,
         ))
-      )
+      ) {
         console.info(`[fieldcall-report] inspection=${input.inspectionId} result=superseded`);
+        return { status: "superseded" as const, error: null };
+      }
     } catch {
       console.error("[fieldcall-report] status persistence failed");
+      return { status: "unrecorded" as const, error: null };
     }
     return outcome;
   };

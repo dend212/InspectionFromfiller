@@ -434,4 +434,19 @@ describe("report sync", () => {
       ),
     ).toEqual({ status: "failed", error: "unavailable" });
   });
+  it("returns superseded when the guarded write skips an older version", async () => {
+    const deps = setup();
+    deps.persist.mockResolvedValue(false);
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "superseded", error: null });
+  });
 });
