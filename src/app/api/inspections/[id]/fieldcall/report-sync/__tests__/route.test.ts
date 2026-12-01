@@ -49,6 +49,7 @@ describe("report sync retry", () => {
     });
     mocks.sync.mockResolvedValue({ status: "done", error: null });
     expect((await POST(request(), params)).status).toBe(200);
+    expect(mocks.pending).toHaveBeenCalledWith(id, completedAt);
     expect(mocks.sync).toHaveBeenCalledWith(
       expect.objectContaining({ sentByName: "Original sender", expectedCompletedAt: completedAt }),
     );
@@ -102,5 +103,17 @@ describe("report sync retry", () => {
     for (let i = 0; i < 10; i++) expect((await POST(request(), params)).status).toBe(200);
     expect((await POST(request(), params)).status).toBe(429);
     expect(mocks.sync).toHaveBeenCalledTimes(10);
+  });
+  it("returns superseded when the guarded write was skipped", async () => {
+    mocks.load.mockResolvedValue({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt: new Date(),
+      sentAt: new Date(),
+    });
+    mocks.sync.mockResolvedValue({ status: "superseded", error: null });
+    const response = await POST(request(), params);
+    expect((await response.json()).status).toBe("superseded");
   });
 });
