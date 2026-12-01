@@ -17,6 +17,8 @@ import {
   fcpOnSiteSchema,
   fcpPayloadSchema,
   fcpRejectedPhotoSchema,
+  fcpReportPutResponseSchema,
+  fcpReportStatusSchema,
   fcpTechSchema,
   fcpUnansweredSchema,
 } from "../schema";
@@ -129,6 +131,18 @@ describe("schema parity with the contract file", () => {
     expect([...reportCodes].sort()).toEqual([...FCP_REPORT_ERROR_CODES].sort());
     expect([...new Set([...error.properties.error.enum, ...reportCodes])].sort()).toEqual(
       [...FCP_ERROR_CODES].sort(),
+    );
+  });
+
+  it("report response shapes and enums match the report contract", () => {
+    const report = JSON.parse(readFileSync("docs/contracts/iff-report-v1.json", "utf8"));
+    expectParity(report.responses.get, fcpReportStatusSchema, "report GET");
+    expectParity(report.responses.put, fcpReportPutResponseSchema, "report PUT");
+    expect([...report.responses.get.properties.payment.enum].sort()).toEqual(
+      [...fcpReportStatusSchema.shape.payment.options].sort(),
+    );
+    expect([...report.responses.put.properties.pdf.enum].sort()).toEqual(
+      [...fcpReportPutResponseSchema.shape.pdf.options].sort(),
     );
   });
 

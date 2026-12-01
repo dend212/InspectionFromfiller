@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { REPORT_CONTRACT_SHA256 } from "../contract";
+import { REPORT_CONTRACT_SHA256, REPORT_PDF_STORED_MAX_BYTES } from "../contract";
 import { FCP_ERROR_CODES } from "../errors";
 import { parseFieldcallReportPut, parseFieldcallReportStatus } from "../schema";
 
@@ -11,6 +11,8 @@ describe("FieldCall report contract", () => {
       .update(readFileSync("docs/contracts/iff-report-v1.json"))
       .digest("hex");
     expect(hash).toBe(REPORT_CONTRACT_SHA256);
+    const contract = JSON.parse(readFileSync("docs/contracts/iff-report-v1.json", "utf8"));
+    expect(contract.limits.pdfStoredMaxBytes).toBe(REPORT_PDF_STORED_MAX_BYTES);
     expect(hash).toBe("e2db22481bc7b5e680b874d2304eb54ac573263e94e5a198566091051e6a5514");
   });
   it("accepts stage 1 response fixtures and rejects additional keys", () => {
