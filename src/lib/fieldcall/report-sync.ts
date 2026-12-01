@@ -202,7 +202,13 @@ export async function syncReportToFieldcall(
     let reason = "unavailable";
     for (const [index, wait] of ATTEMPT_WAITS_MS.entries()) {
       if (d.now() + wait + MIN_ATTEMPT_MS > end) break;
-      if (wait) await bounded(() => d.sleep(wait));
+      if (wait) {
+        try {
+          await bounded(() => d.sleep(wait));
+        } catch {
+          return fail("unavailable");
+        }
+      }
       let url: string;
       try {
         url = await bounded(() => d.sign(row.finalizedPdfPath!));

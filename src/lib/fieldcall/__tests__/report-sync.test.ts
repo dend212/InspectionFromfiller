@@ -418,4 +418,20 @@ describe("report sync", () => {
     ).toEqual({ status: "done", error: null });
     expect(deps.persist).toHaveBeenCalledOnce();
   });
+  it("reports an interrupted retry wait as unavailable", async () => {
+    const deps = setup();
+    deps.put.mockRejectedValue(new FieldcallError("unavailable", 502));
+    deps.sleep.mockRejectedValue(new FieldcallError("unavailable"));
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "failed", error: "unavailable" });
+  });
 });
