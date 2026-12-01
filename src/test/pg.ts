@@ -33,8 +33,10 @@ export async function asAuthenticated<T>(
   fn: (tx: postgres.TransactionSql) => Promise<T>,
 ): Promise<T> {
   return sql.begin(async (tx) => {
-    await tx`SET LOCAL ROLE authenticated`;
-    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`;
+    // TransactionSql loses its call signature through Omit in postgres' typings; it is callable at runtime
+    const q = tx as unknown as postgres.Sql;
+    await q`SET LOCAL ROLE authenticated`;
+    await q`SELECT set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`;
     return fn(tx);
   }) as Promise<T>;
 }

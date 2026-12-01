@@ -9,9 +9,11 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { FieldcallImportIssue } from "@/types/fieldcall-import";
 
 // Role enum matching Supabase custom claims
 export const appRoleEnum = pgEnum("app_role", ["admin", "field_tech", "office_staff"]);
@@ -51,54 +53,72 @@ export const userRoles = pgTable(
 );
 
 // Inspections table
-export const inspections = pgTable("inspections", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  inspectorId: uuid("inspector_id")
-    .references(() => profiles.id)
-    .notNull(),
-  status: inspectionStatusEnum("status").default("draft").notNull(),
-  // Facility info
-  facilityName: text("facility_name"),
-  facilityAddress: text("facility_address"),
-  facilityCity: text("facility_city"),
-  facilityCounty: text("facility_county"),
-  facilityState: varchar("facility_state", { length: 2 }).default("AZ"),
-  facilityZip: varchar("facility_zip", { length: 10 }),
-  // Customer contact info (denormalized for dashboard/email)
-  customerEmail: text("customer_email"),
-  customerName: text("customer_name"),
-  // Form data stored as JSONB for flexibility during early development
-  formData: jsonb("form_data"),
-  // Timestamps
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-  submittedAt: timestamp("submitted_at"),
-  completedAt: timestamp("completed_at"),
-  // Review workflow columns
-  reviewNotes: text("review_notes"),
-  // Per-field prefill provenance sidecar (see src/lib/prefill/types.ts FieldProvenance).
-  // Written only through PATCH /api/inspections/[id]/provenance.
-  fieldProvenance: jsonb("field_provenance").notNull().default({}),
-  finalizedPdfPath: text("finalized_pdf_path"),
-  reviewedBy: uuid("reviewed_by").references(() => profiles.id),
-  // External integration (Workiz via n8n)
-  workizJobId: text("workiz_job_id").unique(),
-  apn: text("apn"),
-});
+export const inspections = pgTable(
+  "inspections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    inspectorId: uuid("inspector_id")
+      .references(() => profiles.id)
+      .notNull(),
+    status: inspectionStatusEnum("status").default("draft").notNull(),
+    // Facility info
+    facilityName: text("facility_name"),
+    facilityAddress: text("facility_address"),
+    facilityCity: text("facility_city"),
+    facilityCounty: text("facility_county"),
+    facilityState: varchar("facility_state", { length: 2 }).default("AZ"),
+    facilityZip: varchar("facility_zip", { length: 10 }),
+    // Customer contact info (denormalized for dashboard/email)
+    customerEmail: text("customer_email"),
+    customerName: text("customer_name"),
+    // Form data stored as JSONB for flexibility during early development
+    formData: jsonb("form_data"),
+    // Timestamps
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    submittedAt: timestamp("submitted_at"),
+    completedAt: timestamp("completed_at"),
+    // Review workflow columns
+    reviewNotes: text("review_notes"),
+    // Per-field prefill provenance sidecar (see src/lib/prefill/types.ts FieldProvenance).
+    // Written only through PATCH /api/inspections/[id]/provenance.
+    fieldProvenance: jsonb("field_provenance").notNull().default({}),
+    finalizedPdfPath: text("finalized_pdf_path"),
+    reviewedBy: uuid("reviewed_by").references(() => profiles.id),
+    // External integration (Workiz via n8n)
+    workizJobId: text("workiz_job_id").unique(),
+    apn: text("apn"),
+    // FieldCall Pro link (phase D). Server-managed: a DB trigger blocks PostgREST writes (0017)
+    fcpJobId: uuid("fcp_job_id"),
+    fcpJobNumber: text("fcp_job_number"),
+    fcpImportIssues: jsonb("fcp_import_issues")
+      .$type<FieldcallImportIssue[]>()
+      .notNull()
+      .default([]),
+  },
+  (table) => [uniqueIndex("uq_inspections_fcp_job_id").on(table.fcpJobId)],
+);
 
 // Inspection media (photos and videos)
-export const inspectionMedia = pgTable("inspection_media", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  inspectionId: uuid("inspection_id")
-    .references(() => inspections.id, { onDelete: "cascade" })
-    .notNull(),
-  type: text("type").notNull(), // 'photo' or 'video'
-  storagePath: text("storage_path").notNull(),
-  label: text("label"), // section key, e.g., 'septic-tank', 'facility-info'
-  description: text("description"), // user-provided caption shown in PDF
-  sortOrder: integer("sort_order").default(0),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const inspectionMedia = pgTable(
+  "inspection_media",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    inspectionId: uuid("inspection_id")
+      .references(() => inspections.id, { onDelete: "cascade" })
+      .notNull(),
+    type: text("type").notNull(), // 'photo' or 'video'
+    storagePath: text("storage_path").notNull(),
+    label: text("label"), // section key, e.g., 'septic-tank', 'facility-info'
+    description: text("description"), // user-provided caption shown in PDF
+    sortOrder: integer("sort_order").default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    sourceRef: text("source_ref"), // "fcp-item:<uuid>" for photos copied from FieldCall; null otherwise
+  },
+  (table) => [
+    uniqueIndex("uq_inspection_media_source_ref").on(table.inspectionId, table.sourceRef),
+  ],
+);
 
 // Inspection email send history
 export const inspectionEmails = pgTable("inspection_emails", {
