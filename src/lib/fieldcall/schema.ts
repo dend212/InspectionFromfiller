@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FieldcallError } from "./errors";
 import { FIELD_KEY_RE, UUID_RE } from "./ids";
+import { sanitiseDeep } from "./sanitise";
 
 /**
  * Strict response schemas pinned to docs/contracts/adeq-onsite-v1.json (parity test:
@@ -214,6 +215,13 @@ const envelopeSchema = z.looseObject({
   contractVersion: z.unknown().optional(),
 });
 
+/** Every free-text string from FieldCall goes through the one sanitiser after validation (never the URLs) */
+const SANITISE = {
+  skipKeys: new Set(["url"]),
+  multilineKeys: new Set(["value", "valueLabel"]),
+};
+const clean = <T>(data: T): T => sanitiseDeep(data, SANITISE);
+
 /** Only the count of issues is ever surfaced: zod messages can carry received values. */
 function fail(code: "bad_response" | "contract_mismatch", issues = 0): never {
   throw new FieldcallError(code, undefined, issues);
@@ -225,7 +233,7 @@ export function parseFieldcallList(raw: unknown): FcpList {
   if (env.data.schemaVersion !== 1) fail("contract_mismatch");
   const parsed = fcpListSchema.safeParse(raw);
   if (!parsed.success) fail("bad_response", parsed.error.issues.length);
-  return parsed.data;
+  return clean(parsed.data);
 }
 
 /**
@@ -244,10 +252,11 @@ export function parseFieldcallPayload(raw: unknown, apiBase: string): FieldcallP
   const header = fcpHeaderSchema.safeParse(raw);
   if (!header.success) fail("bad_response", header.error.issues.length);
   const jobUrl = sameOriginUrl(header.data.job.url, apiBase);
+  const headerData = clean(header.data);
   if (contractVersion !== 1) {
-    return { kind: "header_only", header: header.data, contractVersion, jobUrl };
+    return { kind: "header_only", header: headerData, contractVersion, jobUrl };
   }
   const full = fcpPayloadSchema.safeParse(raw);
   if (!full.success) fail("bad_response", full.error.issues.length);
-  return { kind: "full", payload: full.data, jobUrl };
+  return { kind: "full", payload: clean(full.data), jobUrl };
 }

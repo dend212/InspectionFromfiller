@@ -5,7 +5,14 @@ import type {
   CONDITION_OPTIONS,
   WATER_SOURCES,
 } from "@/lib/constants/inspection";
-import { formatCity, formatStreet, formatZip, mapFreeText, unitOf } from "@/lib/import-text";
+import {
+  clipCodePoints,
+  formatCity,
+  formatStreet,
+  formatZip,
+  mapFreeText,
+  unitOf,
+} from "@/lib/import-text";
 import { formatApn } from "@/lib/prefill/apn";
 import { formatFullAddress, parseStreetAddress, prefillAddressSchema } from "@/lib/prefill/input";
 import { isSecondaryKey, secondaryKey } from "@/lib/prefill/secondary";
@@ -133,7 +140,7 @@ function buildPrefillAddressInput(
   return { address: checked.data, ...(zip ? { zipMustMatch: true } : {}) };
 }
 
-const clip = (s: string, n: number): string => s.slice(0, n);
+const clip = (s: string, n: number): string => clipCodePoints(s, n);
 
 function shortName(full: string): string {
   const parts = full.trim().split(/\s+/).filter(Boolean);

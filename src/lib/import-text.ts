@@ -15,6 +15,13 @@ export const skip = (reason: SkipReason): { ok: false; reason: SkipReason } => (
 });
 
 export const FREE_TEXT_MAX_CHARS = 4000;
+
+/** First `max` code points; never cuts through a surrogate pair */
+export function clipCodePoints(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join("");
+}
 const NONE_ANSWER = /^(none|n\/?a|no concerns?)\.?$/i;
 
 /** Tech notes: whitespace trimmed, internal newlines kept, capped at 4,000 chars */
@@ -25,7 +32,7 @@ export function mapFreeText(raw: string, opts: { dropNoneAnswers?: boolean } = {
     .trim();
   if (!text) return skip("empty");
   if (opts.dropNoneAnswers && NONE_ANSWER.test(text)) return skip("empty");
-  return { ok: true, value: text.slice(0, FREE_TEXT_MAX_CHARS) };
+  return { ok: true, value: clipCodePoints(text, FREE_TEXT_MAX_CHARS) };
 }
 
 const collapse = (value: string): string => value.replace(/\s+/g, " ").trim();
