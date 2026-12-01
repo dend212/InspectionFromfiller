@@ -169,15 +169,13 @@ SewerTime Septic`;
       setSendId(newSendId());
       onSent?.();
       const result = await res.json().catch(() => ({}));
-      toast.success(
-        `Report sent successfully to ${recipientEmail.trim()}`,
-        result.historySaved === false
-          ? {
-              description:
-                "The send history could not be saved. Retry in FieldCall may be unavailable.",
-            }
-          : undefined,
-      );
+      const message = `Report sent successfully to ${recipientEmail.trim()}`;
+      if (result.historySaved === false)
+        toast.success(message, {
+          description:
+            "The send history could not be saved. Retry in FieldCall may be unavailable.",
+        });
+      else toast.success(message);
       onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send email");
