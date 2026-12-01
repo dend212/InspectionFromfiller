@@ -165,7 +165,11 @@ export async function POST(request: Request) {
       return errorResponse(422, "inspector_required", "Choose the inspector of record.");
     }
     const profile =
-      role === "field_tech" ? techProfile : choice.kind === "self" ? await loadProfile(user.id) : null;
+      role === "field_tech"
+        ? techProfile
+        : choice.kind === "self"
+          ? await loadProfile(user.id)
+          : null;
     let inspector: { id: string; fullName: string };
     if (choice.kind === "chosen") {
       const resolved = await resolveInspector(choice.id);

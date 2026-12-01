@@ -5,9 +5,9 @@ import type {
   FieldcallPhotoRetryResponse,
 } from "@/types/fieldcall-import";
 import { getFieldcallPayload } from "./client";
+import { PHOTO_KEYS } from "./contract";
 import { FieldcallError } from "./errors";
 import { replacePhotoIssues } from "./import-store";
-import { PHOTO_KEYS } from "./contract";
 import { photoTargetsOf, techShortNamesOf } from "./map-job";
 import { sourceRefsOf } from "./photo-issues";
 import {

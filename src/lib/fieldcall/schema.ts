@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { usableEmail } from "./email";
 import { FieldcallError } from "./errors";
 import { FIELD_KEY_RE, UUID_RE } from "./ids";
-import { usableEmail } from "./email";
 import { sanitiseDeep } from "./sanitise";
 
 /**
