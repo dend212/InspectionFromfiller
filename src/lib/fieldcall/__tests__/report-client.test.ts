@@ -97,3 +97,35 @@ it.each([
   expect(isRetryableFieldcallError(error)).toBe(status === 502);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("bounds a stalled report GET by five seconds", async () => {
+  vi.restoreAllMocks();
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+    const assertion = expect(getFieldcallReportStatus(id)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    await assertion;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("rejects a report GET with an extra response field", async () => {
+  vi.restoreAllMocks();
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        needsReport: true,
+        holdUntilPaid: false,
+        payment: "clear",
+        balanceCents: null,
+        sentAt: null,
+        extra: true,
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    ),
+  );
+  await expect(getFieldcallReportStatus(id)).rejects.toMatchObject({ code: "bad_response" });
+});
