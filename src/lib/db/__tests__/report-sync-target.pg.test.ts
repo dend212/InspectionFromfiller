@@ -1,24 +1,44 @@
-import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type postgres from "postgres";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePg, isolatePgSuite, PG_URL, pgClient } from "@/test/pg";
 
-const url = process.env.IFF_PG_URL;
-const suite = url ? describe : describe.skip;
-suite("report sync target query", () => {
-  const sql = postgres(url || "", { max: 1 });
+describePg("report sync target query", () => {
+  let sql: postgres.Sql;
+  let restore: (() => Promise<void>) | undefined;
+  let ownsFixtures = false;
+  const oldDatabaseUrl = process.env.DATABASE_URL;
   const profile = "00000000-0000-4000-8000-000000000191";
   const id = "00000000-0000-4000-8000-000000000192";
   const completedAt = new Date("2026-01-01T12:00:00Z");
   beforeAll(async () => {
-    process.env.DATABASE_URL = url;
+    restore = await isolatePgSuite();
+    sql = pgClient();
+    process.env.DATABASE_URL = PG_URL;
+    const reservedProfiles = await sql`SELECT id FROM profiles WHERE id = ${profile}`;
+    const reservedInspections = await sql`SELECT id FROM inspections WHERE id = ${id}`;
+    if (reservedProfiles.length || reservedInspections.length)
+      throw new Error("Reserved report sync fixtures are already in use");
+    ownsFixtures = true;
     await sql`INSERT INTO profiles (id, full_name, email) VALUES (${profile}, 'Original sender', 'sender@example.test')`;
     await sql`INSERT INTO inspections (id, inspector_id, completed_at) VALUES (${id}, ${profile}, ${completedAt})`;
-  });
+  }, 120_000);
   afterAll(async () => {
-    await sql`DELETE FROM inspection_emails WHERE inspection_id = ${id}`;
-    await sql`DELETE FROM inspections WHERE id = ${id}`;
-    await sql`DELETE FROM profiles WHERE id = ${profile}`;
-    await sql.end();
-  });
+    try {
+      if (sql && ownsFixtures) {
+        await sql`DELETE FROM inspection_emails WHERE inspection_id = ${id}`;
+        await sql`DELETE FROM inspections WHERE id = ${id}`;
+        await sql`DELETE FROM profiles WHERE id = ${profile}`;
+      }
+    } finally {
+      if (oldDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = oldDatabaseUrl;
+      try {
+        if (sql) await sql.end({ timeout: 5 });
+      } finally {
+        if (restore) await restore();
+      }
+    }
+  }, 120_000);
   it("selects only emails at or after finalization", async () => {
     const { loadReportSyncTarget } = await import("@/lib/fieldcall/report-sync");
     const sent = async (date: Date) => {

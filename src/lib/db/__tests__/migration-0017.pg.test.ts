@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asAuthenticated, describePg, PG_URL, pgClient } from "@/test/pg";
+import {
+  asAuthenticated,
+  assertLocalPg,
+  describePg,
+  isolatePgSuite,
+  PG_URL,
+  pgClient,
+} from "@/test/pg";
 
 const MARKER_B = "-- @@SECTION B: storage policies";
 const MARKER_C = "-- @@SECTION C: browser write privileges";
@@ -68,23 +75,41 @@ async function sqlstate(fn: () => Promise<unknown>): Promise<string | null> {
 describePg("migration 0017 (real Postgres)", () => {
   // describePg still runs this body when skipped, so the client is created lazily in beforeAll
   let sql: postgres.Sql;
+  let restore: (() => Promise<void>) | undefined;
+  let ownsFixtures = false;
 
   beforeAll(async () => {
+    restore = await isolatePgSuite();
     sql = pgClient();
+    const reservedProfiles = await sql`SELECT id FROM profiles WHERE id IN (${ADMIN}, ${TECH})`;
+    const reservedObjects =
+      await sql`SELECT id FROM storage.objects WHERE bucket_id = 'inspection-media' AND name IN (${`${INSP}/septic-tank/a.jpg`}, ${`reports/${INSP}/report.pdf`})`;
+    if (reservedProfiles.length || reservedObjects.length)
+      throw new Error("Reserved migration test fixtures are already in use");
+    ownsFixtures = true;
     await applyBoth(sql);
-    await sql`DELETE FROM storage.objects`;
-    await sql`DELETE FROM inspection_media`;
-    await sql`DELETE FROM inspections`;
-    await sql`DELETE FROM user_roles`;
-    await sql`DELETE FROM profiles`;
     await sql`INSERT INTO profiles (id, full_name, email) VALUES (${ADMIN}, 'Test Admin', 'admin@example.test'), (${TECH}, 'Test Tech', 'tech@example.test')`;
     await sql`INSERT INTO user_roles (user_id, role) VALUES (${ADMIN}, 'admin'), (${TECH}, 'field_tech')`;
     await sql`INSERT INTO inspections (id, inspector_id, form_data) VALUES (${INSP}, ${TECH}, '{"a":1}'::jsonb)`;
-  });
+  }, 120_000);
 
   afterAll(async () => {
-    await sql.end({ timeout: 5 });
-  });
+    try {
+      if (sql && ownsFixtures) {
+        await sql`DELETE FROM storage.objects WHERE bucket_id = 'inspection-media' AND name IN (${`${INSP}/septic-tank/a.jpg`}, ${`reports/${INSP}/report.pdf`})`;
+        await sql`DELETE FROM inspection_media WHERE inspection_id IN (SELECT id FROM inspections WHERE inspector_id IN (${ADMIN}, ${TECH}))`;
+        await sql`DELETE FROM inspections WHERE inspector_id IN (${ADMIN}, ${TECH})`;
+        await sql`DELETE FROM user_roles WHERE user_id IN (${ADMIN}, ${TECH})`;
+        await sql`DELETE FROM profiles WHERE id IN (${ADMIN}, ${TECH})`;
+      }
+    } finally {
+      try {
+        if (sql) await sql.end({ timeout: 5 });
+      } finally {
+        if (restore) await restore();
+      }
+    }
+  }, 120_000);
 
   it("applies cleanly twice", async () => {
     await applyBoth(sql);
@@ -316,7 +341,7 @@ describePg("migration 0017 (real Postgres)", () => {
       (tx) => tx`DELETE FROM storage.objects WHERE name = ${ok} RETURNING id`,
     );
     expect(delOwn).toHaveLength(1);
-    await sql`DELETE FROM storage.objects`;
+    await sql`DELETE FROM storage.objects WHERE bucket_id = 'inspection-media' AND name IN (${ok}, ${rep})`;
   });
 
   describe("section C: the browser roles have no write privileges on the two tables", () => {
@@ -475,6 +500,7 @@ describePg("migration 0017 (real Postgres)", () => {
     it("a login failure prints only the error code and the host, never the database user (fix round 3, item 6c)", () => {
       const url = new URL(PG_URL);
       url.username = "no_such_role_zq7";
+      assertLocalPg(url.toString());
       const r = spawnSync(
         "node",
         ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],

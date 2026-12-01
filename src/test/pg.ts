@@ -40,3 +40,69 @@ export async function asAuthenticated<T>(
     return fn(q);
   }) as Promise<T>;
 }
+
+/**
+ * The migration and report-sync suites share the one designated local database.
+ * Run together with `IFF_PG_URL=<local test database> npx vitest run src/lib/db/__tests__`.
+ * An advisory lock serializes those files even when Vitest runs files in parallel. Each suite
+ * restores the browser grants and storage policies it temporarily changes before releasing it.
+ */
+export async function isolatePgSuite(): Promise<() => Promise<void>> {
+  const sql = pgClient();
+  const tables = ["inspections", "inspection_media", "inspection_emails", "profiles"];
+  const roles = ["anon", "authenticated"];
+  const policyNames = [
+    "inspection-media: authenticated select",
+    "inspection-media: authenticated insert",
+    "inspection-media: authenticated update",
+    "inspection-media: authenticated delete",
+  ];
+  try {
+    await sql`SELECT pg_advisory_lock(748211801)`;
+    const grants = await sql`
+      SELECT c.relname AS table_name, r.rolname AS role_name, a.privilege_type, a.is_grantable
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+      JOIN pg_roles r ON r.oid = a.grantee
+      WHERE n.nspname = 'public' AND c.relname = ANY(${tables}) AND r.rolname = ANY(${roles})`;
+    const policies = await sql`
+      SELECT policyname, permissive, roles, cmd, qual, with_check FROM pg_policies
+      WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = ANY(${policyNames})`;
+    const ident = (value: string) => `"${value.replaceAll('"', '""')}"`;
+    return async () => {
+      try {
+        await sql.begin(async (tx) => {
+          for (const name of policyNames)
+            await tx.unsafe(`DROP POLICY IF EXISTS ${ident(name)} ON storage.objects`);
+          for (const p of policies) {
+            const policyRoles = (p.roles as string[])
+              .map((role) => (role === "public" ? "PUBLIC" : ident(role)))
+              .join(", ");
+            await tx.unsafe(
+              `CREATE POLICY ${ident(p.policyname)} ON storage.objects AS ${p.permissive} FOR ${p.cmd} TO ${policyRoles}${p.qual ? ` USING (${p.qual})` : ""}${p.with_check ? ` WITH CHECK (${p.with_check})` : ""}`,
+            );
+          }
+          for (const table of tables)
+            for (const role of roles) {
+              await tx.unsafe(
+                `REVOKE ALL PRIVILEGES ON TABLE public.${ident(table)} FROM ${ident(role)}`,
+              );
+              for (const grant of grants.filter(
+                (g) => g.table_name === table && g.role_name === role,
+              )) {
+                await tx.unsafe(
+                  `GRANT ${grant.privilege_type} ON TABLE public.${ident(table)} TO ${ident(role)}${grant.is_grantable ? " WITH GRANT OPTION" : ""}`,
+                );
+              }
+            }
+        });
+      } finally {
+        await sql`SELECT pg_advisory_unlock(748211801)`;
+        await sql.end({ timeout: 5 });
+      }
+    };
+  } catch (error) {
+    await sql.end({ timeout: 5 });
+    throw error;
+  }
+}
