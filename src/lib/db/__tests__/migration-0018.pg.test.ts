@@ -1,0 +1,70 @@
+import { readFileSync } from "node:fs";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const url = process.env.IFF_PG_URL;
+const suite = url ? describe : describe.skip;
+suite("migration 0018", () => {
+  const sql = postgres(url || "", { max: 1, onnotice: () => {} });
+  const migration = () =>
+    readFileSync("src/lib/db/migrations/0018_fieldcall_report_sync.sql", "utf8");
+  beforeAll(async () => {
+    await sql.begin((tx) => tx.unsafe(migration()));
+  });
+  afterAll(async () => {
+    await sql.end();
+  });
+  it("is idempotent and adds nullable status columns with constraints", async () => {
+    await sql.begin((tx) => tx.unsafe(migration()));
+    const cols =
+      await sql`SELECT column_name FROM information_schema.columns WHERE table_name = 'inspections' AND column_name LIKE 'fcp_report_sync_%' AND is_nullable = 'YES'`;
+    expect(cols).toHaveLength(3);
+    const checks =
+      await sql`SELECT conname FROM pg_constraint WHERE conname IN ('inspections_fcp_report_sync_status_check', 'inspections_fcp_report_sync_error_len')`;
+    expect(checks).toHaveLength(2);
+  });
+  it("enforces status and error limits and preserves browser write restrictions", async () => {
+    const profile = "00000000-0000-4000-8000-000000000181";
+    const inspection = "00000000-0000-4000-8000-000000000182";
+    await sql`INSERT INTO profiles (id, full_name, email) VALUES (${profile}, 'Migration test', 'migration@example.test')`;
+    await sql`INSERT INTO inspections (id, inspector_id) VALUES (${inspection}, ${profile})`;
+    try {
+      const [initial] =
+        await sql`SELECT fcp_report_sync_status, fcp_report_sync_error, fcp_report_sync_updated_at FROM inspections WHERE id = ${inspection}`;
+      expect(Object.values(initial)).toEqual([null, null, null]);
+      for (const status of ["pending", "done", "failed", null]) {
+        await sql`UPDATE inspections SET fcp_report_sync_status = ${status} WHERE id = ${inspection}`;
+      }
+      await expect(
+        sql`UPDATE inspections SET fcp_report_sync_status = 'sent' WHERE id = ${inspection}`,
+      ).rejects.toMatchObject({ code: "23514" });
+      await expect(
+        sql`UPDATE inspections SET fcp_report_sync_error = ${"x".repeat(401)} WHERE id = ${inspection}`,
+      ).rejects.toMatchObject({ code: "23514" });
+      await expect(
+        sql.begin(async (tx) => {
+          await tx`SET LOCAL ROLE authenticated`;
+          await tx`UPDATE inspections SET fcp_report_sync_status = 'done' WHERE id = ${inspection}`;
+        }),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql`DELETE FROM inspections WHERE id = ${inspection}`;
+      await sql`DELETE FROM profiles WHERE id = ${profile}`;
+    }
+  });
+  it("excludes report objects for every browser role but keeps photos readable", async () => {
+    await sql`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', 'reports/test/report.pdf'), ('inspection-media', 'reports/jobs/test/report.pdf'), ('inspection-media', 'f18test/photo.jpg')`;
+    try {
+      for (const role of ["field_tech", "office_staff", "admin", ""]) {
+        const rows = await sql.begin(async (tx) => {
+          await tx`SET LOCAL ROLE authenticated`;
+          await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ user_role: role })}, true)`;
+          return tx`SELECT name FROM storage.objects WHERE name IN ('reports/test/report.pdf', 'reports/jobs/test/report.pdf', 'f18test/photo.jpg')`;
+        });
+        expect(rows.map((row) => row.name)).toEqual(role ? ["f18test/photo.jpg"] : []);
+      }
+    } finally {
+      await sql`DELETE FROM storage.objects WHERE name IN ('reports/test/report.pdf', 'reports/jobs/test/report.pdf', 'f18test/photo.jpg')`;
+    }
+  });
+});

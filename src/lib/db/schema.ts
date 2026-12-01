@@ -89,6 +89,9 @@ export const inspections = pgTable(
     workizJobId: text("workiz_job_id").unique(),
     apn: text("apn"),
     // FieldCall Pro link (phase D). Server-managed: a DB trigger blocks PostgREST writes (0017)
+    fcpReportSyncStatus: text("fcp_report_sync_status"),
+    fcpReportSyncError: text("fcp_report_sync_error"),
+    fcpReportSyncUpdatedAt: timestamp("fcp_report_sync_updated_at", { withTimezone: true }),
     fcpJobId: uuid("fcp_job_id"),
     fcpJobNumber: text("fcp_job_number"),
     fcpImportIssues: jsonb("fcp_import_issues")
