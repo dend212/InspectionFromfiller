@@ -5,7 +5,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { FieldcallError } from "../errors";
-import { syncReportToFieldcall } from "../report-sync";
+import { clampReportFilename, clampSentByName, syncReportToFieldcall } from "../report-sync";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const completedAt = new Date("2026-01-01T00:00:00Z");
@@ -194,5 +194,55 @@ describe("report sync", () => {
       ),
     ).toEqual({ status: "failed", error: "unavailable" });
     expect(down.put).toHaveBeenCalledTimes(3);
+  });
+  it("sends exact bytes, clamps metadata and signs for every attempt", async () => {
+    const deps = setup();
+    const name = "x".repeat(300);
+    const outcome = await syncReportToFieldcall(
+      { inspectionId: id, sentByName: name, expectedCompletedAt: completedAt, deadline: 100000 },
+      deps,
+    );
+    expect(outcome?.status).toBe("done");
+    expect(deps.put.mock.calls[0][1]).toMatchObject({
+      inspectionId: id,
+      sentByName: "x".repeat(120),
+      pdf: {
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sizeBytes: bytes.byteLength,
+      },
+    });
+    expect(clampSentByName("  \u0007 ")).toBe("an office user");
+    const filename = clampReportFilename("a".repeat(250), completedAt);
+    expect(filename.length).toBeLessThanOrEqual(180);
+    expect(filename).toMatch(/_ADEQ_2025-12-31\.pdf$/);
+  });
+  it("does not download a changed finalization or sync an unlinked inspection", async () => {
+    const changed = setup();
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: new Date("2025-01-01"),
+          deadline: 100000,
+        },
+        changed,
+      ),
+    ).toEqual({ status: "failed", error: "pdf_changed" });
+    expect(changed.download).not.toHaveBeenCalled();
+    const unlinked = setup();
+    unlinked.load.mockResolvedValue({ ...row, fcpJobId: null });
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        unlinked,
+      ),
+    ).toBeNull();
+    expect(unlinked.persist).not.toHaveBeenCalled();
   });
 });
