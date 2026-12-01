@@ -1,4 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STEP_LABELS } from "@/lib/constants/inspection";
 import { PDFDocument } from "pdf-lib";
 import type { MediaRecord } from "@/components/inspection/media-gallery";
 
@@ -95,7 +98,13 @@ function makeVideoMedia(): MediaRecord {
 // Import the module under test (after mocks are set up)
 // ---------------------------------------------------------------------------
 
-import { buildPhotoPages, type PhotoPageContext } from "@/lib/pdf/photo-pages";
+import {
+  buildPhotoPages,
+  groupPhotosBySection,
+  type PhotoPageContext,
+  SECTION_SLUG_LABELS,
+  sectionLabelFor,
+} from "@/lib/pdf/photo-pages";
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -274,5 +283,63 @@ describe("buildPhotoPages", () => {
     photos[0].label = null;
     const result = await buildPhotoPages(photos);
     expect(result).not.toBeNull();
+  });
+});
+
+describe("photo section labels (wizard slugs print as step names)", () => {
+  const one = (id: string, label: string | null): MediaRecord => ({
+    ...makePhotoMedia(1, label ?? "x")[0],
+    id,
+    label,
+  });
+  const groupsOf = (photos: MediaRecord[]) =>
+    groupPhotosBySection(photos).map((g) => [g.sectionLabel, g.photos.map((p) => p.id)]);
+
+  it('1. "septic-tank" photos print under "Septic Tank"', () => {
+    expect(groupsOf([one("a", "septic-tank")])).toEqual([["Septic Tank", ["a"]]]);
+    expect(sectionLabelFor("septic-tank")).toBe("Septic Tank");
+  });
+
+  it('2. "septic-tank" and "Septic Tank" share one group, in STEP_LABELS order before other labels', () => {
+    const groups = groupsOf([
+      one("a", "Form Scan"),
+      one("b", "septic-tank"),
+      one("c", "facility-info"),
+      one("d", "Septic Tank"),
+    ]);
+    expect(groups).toEqual([
+      ["Facility Info", ["c"]],
+      ["Septic Tank", ["b", "d"]],
+      ["Form Scan", ["a"]],
+    ]);
+  });
+
+  it('3. "Form Scan" stays its own group after the step groups; a null label is "Other"', () => {
+    expect(groupsOf([one("a", null), one("b", "Form Scan"), one("c", "design-flow")])).toEqual([
+      ["Design Flow", ["c"]],
+      ["Other", ["a"]],
+      ["Form Scan", ["b"]],
+    ]);
+    expect(sectionLabelFor(null)).toBe("Other");
+    expect(sectionLabelFor("")).toBe("Other");
+    expect(sectionLabelFor(undefined)).toBe("Other");
+    expect(sectionLabelFor("Form Scan")).toBe("Form Scan");
+  });
+
+  it("every SECTION_NAME a step component uses has a slug entry", () => {
+    const dir = path.join(process.cwd(), "src/components/inspection");
+    const names: string[] = [];
+    for (const file of readdirSync(dir).filter((f) => /^step-.*\.tsx$/.test(f))) {
+      const m = /const SECTION_NAME = "([^"]+)"/.exec(readFileSync(path.join(dir, file), "utf8"));
+      if (m) names.push(m[1]);
+    }
+    expect(names.length).toBeGreaterThanOrEqual(5);
+    for (const name of names) expect(SECTION_SLUG_LABELS[name], name).toBeDefined();
+  });
+
+  it("every slug maps to a STEP_LABELS entry", () => {
+    for (const label of Object.values(SECTION_SLUG_LABELS)) {
+      expect(STEP_LABELS as readonly string[]).toContain(label);
+    }
   });
 });

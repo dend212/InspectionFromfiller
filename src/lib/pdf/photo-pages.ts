@@ -190,10 +190,28 @@ interface PhotoGroup {
   photos: MediaRecord[];
 }
 
-function groupPhotosBySection(photos: MediaRecord[]): PhotoGroup[] {
+/**
+ * The wizard stores each step's photos under a slug ("septic-tank"); the report prints the step
+ * name. Anything else (e.g. "Form Scan") is printed as it is.
+ */
+export const SECTION_SLUG_LABELS: Readonly<Record<string, (typeof STEP_LABELS)[number]>> = {
+  "facility-info": "Facility Info",
+  "general-treatment": "General Treatment",
+  "design-flow": "Design Flow",
+  "septic-tank": "Septic Tank",
+  "disposal-works": "Disposal Works",
+  "alternative-system": "Alternative System",
+};
+
+export function sectionLabelFor(label: string | null | undefined): string {
+  if (!label) return "Other";
+  return Object.hasOwn(SECTION_SLUG_LABELS, label) ? SECTION_SLUG_LABELS[label] : label;
+}
+
+export function groupPhotosBySection(photos: MediaRecord[]): PhotoGroup[] {
   const map = new Map<string, MediaRecord[]>();
   for (const p of photos) {
-    const key = p.label ?? "Other";
+    const key = sectionLabelFor(p.label);
     const arr = map.get(key) ?? [];
     arr.push(p);
     map.set(key, arr);
