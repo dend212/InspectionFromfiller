@@ -11,7 +11,9 @@ type ResendSendResult = {
 };
 
 /** Short, safe description of why a send failed, or null when it went through. */
-export function describeSendFailure(result: ResendSendResult): { name: string; reason: string } | null {
+export function describeSendFailure(
+  result: ResendSendResult,
+): { name: string; reason: string } | null {
   if (!result.error && result.data?.id) return null;
   return {
     name: result.error?.name ?? "no_message_id",

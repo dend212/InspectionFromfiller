@@ -1,15 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockGetUser, mockGetUserRole, mockSelectResults, mockInsert, mockUpdate, mockResendSend, mockLogActivity } =
-  vi.hoisted(() => ({
-    mockGetUser: vi.fn(),
-    mockGetUserRole: vi.fn(),
-    mockSelectResults: vi.fn(),
-    mockInsert: vi.fn(),
-    mockUpdate: vi.fn(),
-    mockResendSend: vi.fn(),
-    mockLogActivity: vi.fn(),
-  }));
+const {
+  mockGetUser,
+  mockGetUserRole,
+  mockSelectResults,
+  mockInsert,
+  mockUpdate,
+  mockResendSend,
+  mockLogActivity,
+} = vi.hoisted(() => ({
+  mockGetUser: vi.fn(),
+  mockGetUserRole: vi.fn(),
+  mockSelectResults: vi.fn(),
+  mockInsert: vi.fn(),
+  mockUpdate: vi.fn(),
+  mockResendSend: vi.fn(),
+  mockLogActivity: vi.fn(),
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockResolvedValue({ auth: { getUser: mockGetUser } }),
@@ -55,7 +62,10 @@ vi.mock("drizzle-orm", () => ({
 
 import { POST } from "../route";
 
-const BODY = { recipientEmail: "customer@example.com", subject: "Service Visit Summary - 1 Main St" };
+const BODY = {
+  recipientEmail: "customer@example.com",
+  subject: "Service Visit Summary - 1 Main St",
+};
 
 function makeRequest(body: unknown): Request {
   return new Request("http://localhost/api/jobs/job-1/send-summary-email", {
@@ -73,7 +83,9 @@ beforeEach(() => {
   mockGetUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
   mockGetUserRole.mockResolvedValue("admin");
   mockSelectResults
-    .mockResolvedValueOnce([{ id: "job-1", serviceAddress: "1 Main St", city: "Phoenix", state: "AZ" }])
+    .mockResolvedValueOnce([
+      { id: "job-1", serviceAddress: "1 Main St", city: "Phoenix", state: "AZ" },
+    ])
     .mockResolvedValueOnce([{ token: "tok-abc" }]);
   mockResendSend.mockResolvedValue({ data: { id: "email-123" }, error: null });
   mockInsert.mockResolvedValue(undefined);

@@ -140,9 +140,7 @@ describe("sendSubmissionNotification", () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const sendSubmissionNotification = await loadModule();
-    await expect(
-      sendSubmissionNotification("insp-1", "Facility", "Tech"),
-    ).resolves.toBeUndefined();
+    await expect(sendSubmissionNotification("insp-1", "Facility", "Tech")).resolves.toBeUndefined();
 
     const logged = JSON.stringify(consoleSpy.mock.calls);
     expect(logged).toContain("validation_error");
@@ -158,9 +156,7 @@ describe("sendSubmissionNotification", () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const sendSubmissionNotification = await loadModule();
-    await expect(
-      sendSubmissionNotification("insp-1", "Facility", "Tech"),
-    ).resolves.toBeUndefined();
+    await expect(sendSubmissionNotification("insp-1", "Facility", "Tech")).resolves.toBeUndefined();
 
     expect(consoleSpy).toHaveBeenCalledTimes(1);
     consoleSpy.mockRestore();
