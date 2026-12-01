@@ -77,4 +77,12 @@ describe("report sync retry", () => {
     mocks.token.mockReturnValueOnce({ ok: false, retryAfterSeconds: 60 });
     expect((await POST(request(), params)).status).toBe(429);
   });
+  it("requires a session and a valid inspection id", async () => {
+    mocks.auth.mockResolvedValueOnce({ ok: false, response: new Response(null, { status: 401 }) });
+    expect((await POST(request(), params)).status).toBe(401);
+    expect((await POST(request(), { params: Promise.resolve({ id: "invalid" }) })).status).toBe(
+      404,
+    );
+    expect(mocks.load).not.toHaveBeenCalled();
+  });
 });

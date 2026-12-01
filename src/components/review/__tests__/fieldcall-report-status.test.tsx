@@ -60,4 +60,21 @@ describe("FieldCall report status", () => {
     rerender(<FieldcallReportStatus {...props} status="done" error="pdf_too_large" />);
     expect(screen.getByText(/PDF was too big/)).toBeInTheDocument();
   });
+  it.each([
+    ["not_configured", "connection isn't set up"],
+    ["auth_failed", "rejected the connection key"],
+    ["not_found", "no longer accepts this job"],
+    ["not_ready:job_cancelled", "not a finished ADEQ job"],
+    ["rejected:hash_mismatch", "could not verify the PDF"],
+    ["storage_error", "isn't answering"],
+    ["pdf_unavailable", "finalized PDF is missing"],
+    ["pdf_changed", "report was changed"],
+    ["other", "unexpected error"],
+  ])("explains failure %s", (error, text) => {
+    const { container } = render(
+      <FieldcallReportStatus {...props} status="failed" error={error} />,
+    );
+    expect(container).toHaveTextContent(text);
+    expect(container.textContent).not.toMatch(/[—–]/);
+  });
 });
