@@ -8,7 +8,12 @@ import { ADEQ_KEYS } from "./contract";
 import { FieldcallError } from "./errors";
 import { isUuid } from "./ids";
 import type { PhotoTarget } from "./map-job";
-import { type FieldcallPhotoRow, insertFieldcallPhotoRow, listSourceRefs } from "./photo-store";
+import {
+  type FieldcallPhotoRow,
+  insertFieldcallPhotoRow,
+  listSourceRefs,
+  sourceRefRowExists,
+} from "./photo-store";
 import type { FcpPhoto } from "./schema";
 
 /**
@@ -233,11 +238,13 @@ export interface PhotoCopyDeps {
     upload(
       path: string,
       bytes: Buffer,
-      opts: { contentType: "image/jpeg"; upsert: false },
+      opts: { contentType: "image/jpeg"; upsert: boolean },
     ): Promise<{ error: { message?: string; statusCode?: string } | null }>;
     remove(paths: string[]): Promise<unknown>;
   };
   insertRow(values: FieldcallPhotoRow): Promise<"inserted" | "exists">;
+  /** Whether a row with this (inspection, source_ref) exists: the guard before an uploaded object is removed */
+  rowExists(inspectionId: string, sourceRef: string): Promise<boolean>;
   /** source_ref values already on this inspection */
   existingRefs(inspectionId: string): Promise<Set<string>>;
   /** One fresh payload GET; null when the photo is no longer available */
@@ -305,8 +312,17 @@ async function copyOne(
     upsert: false,
   });
   if (error) {
-    if (error.statusCode === "409" || ALREADY_EXISTS.test(error.message ?? "")) uploadedNow = false;
-    else throw new PhotoError("store_failed");
+    if (!(error.statusCode === "409" || ALREADY_EXISTS.test(error.message ?? ""))) {
+      throw new PhotoError("store_failed");
+    }
+    // Something is already at this deterministic path (a racing call, or a file planted there). Never
+    // register what is there: replace it with the bytes we just fetched and re-encoded. It is not ours
+    // to remove afterwards (a racing call's row may point at it), so uploadedNow stays false.
+    const { error: overwriteError } = await deps.storage.upload(storagePath, jpeg, {
+      contentType: "image/jpeg",
+      upsert: true,
+    });
+    if (overwriteError) throw new PhotoError("store_failed");
   } else {
     uploadedNow = true;
   }
@@ -329,8 +345,12 @@ async function copyOne(
       sourceRef,
     });
   } catch {
-    // Only an object this call created may be removed; a winner's object must stay
-    if (uploadedNow) await deps.storage.remove([storagePath]).catch(() => {});
+    // Only an object this call created may be removed, and only when no row points at it (a racing
+    // call may have inserted its row for the same path). If the check fails, the object stays.
+    if (uploadedNow) {
+      const taken = await deps.rowExists(args.inspectionId, sourceRef).catch(() => true);
+      if (!taken) await deps.storage.remove([storagePath]).catch(() => {});
+    }
     throw new PhotoError("store_failed");
   }
   return { key, status: outcome === "inserted" ? "copied" : "already" };
@@ -389,6 +409,8 @@ export function createPhotoCopyDeps(overrides: Partial<PhotoCopyDeps> = {}): Pho
       remove: (paths) => createAdminClient().storage.from(PHOTO_BUCKET).remove(paths),
     },
     insertRow: async (values) => insertFieldcallPhotoRow((await import("@/lib/db")).db, values),
+    rowExists: async (inspectionId, sourceRef) =>
+      sourceRefRowExists((await import("@/lib/db")).db, inspectionId, sourceRef),
     existingRefs: async (inspectionId) =>
       listSourceRefs((await import("@/lib/db")).db, inspectionId),
     refetchPhoto: async () => null,

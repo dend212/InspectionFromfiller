@@ -115,6 +115,7 @@ function harness(
       h.rows.push(row as unknown as Record<string, unknown>);
       return "inserted";
     },
+    rowExists: async () => false,
     existingRefs: async () => h.existing,
     refetchPhoto: refetch,
     log: (l) => h.logs.push(l),
@@ -442,12 +443,16 @@ describe("copyFieldcallPhotos", () => {
     expect(h.fetchMock.mock.calls[0][0]).toContain("FRESH");
   });
 
-  it("11. an upload that says 'already exists' still gets its row and counts as copied", async () => {
+  it("11. an upload that says 'already exists' is overwritten with our own bytes, then gets its row", async () => {
+    const calls: Array<{ upsert: boolean; bytes: Buffer }> = [];
     const h = harness({
       storage: {
-        upload: async () => ({
-          error: { message: "The resource already exists", statusCode: "409" },
-        }),
+        upload: async (_path, bytes, opts) => {
+          calls.push({ upsert: opts.upsert, bytes });
+          return opts.upsert
+            ? { error: null }
+            : { error: { message: "The resource already exists", statusCode: "409" } };
+        },
         remove: async (p) => {
           h.removes.push(p);
         },
@@ -456,6 +461,47 @@ describe("copyFieldcallPhotos", () => {
     const [r] = await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
     expect(r.status).toBe("copied");
     expect(h.rows).toHaveLength(1);
+    expect(calls.map((c) => c.upsert)).toEqual([false, true]);
+    expect(calls[1].bytes.equals(calls[0].bytes)).toBe(true);
+  });
+
+  it("11b. a pre-planted file at the deterministic path is replaced by the re-encoded bytes, never registered as is", async () => {
+    const planted = Buffer.from("<script>alert(1)</script>");
+    const store = new Map<string, Buffer>([
+      [`${INSPECTION}/septic-tank/fcp-inlet_baffle-${MEDIA_INLET}.jpg`, planted],
+    ]);
+    const h = harness({
+      storage: {
+        upload: async (path, bytes, opts) => {
+          if (store.has(path) && !opts.upsert) {
+            return { error: { message: "The resource already exists", statusCode: "409" } };
+          }
+          store.set(path, bytes);
+          return { error: null };
+        },
+        remove: async () => undefined,
+      },
+    });
+    const [r] = await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
+    expect(r.status).toBe("copied");
+    const stored = store.get(h.rows[0].storagePath as string) as Buffer;
+    expect(stored.equals(planted)).toBe(false);
+    expect((await sharp(stored).metadata()).format).toBe("jpeg");
+  });
+
+  it("11c. when the overwrite itself fails, nothing is registered", async () => {
+    const h = harness({
+      storage: {
+        upload: async (_p, _b, opts) =>
+          opts.upsert
+            ? { error: { message: "denied", statusCode: "403" } }
+            : { error: { message: "The resource already exists", statusCode: "409" } },
+        remove: async () => undefined,
+      },
+    });
+    const [r] = await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
+    expect(r).toMatchObject({ status: "failed", reason: "store_failed" });
+    expect(h.rows).toHaveLength(0);
   });
 
   it("an upload error that is not 'already exists' is store_failed, no row", async () => {
@@ -488,10 +534,51 @@ describe("copyFieldcallPhotos", () => {
     expect(h.removes).toEqual([[`${INSPECTION}/septic-tank/fcp-inlet_baffle-${MEDIA_INLET}.jpg`]]);
   });
 
+  it("13a-2. insertRow throwing but another call's row already points to the object: the object stays", async () => {
+    const h = harness({
+      insertRow: async () => {
+        throw new Error("db down");
+      },
+      rowExists: async () => true,
+    });
+    const [r] = await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
+    expect(r.status).toBe("failed");
+    expect(h.removes).toEqual([]);
+  });
+
+  it("13a-3. the existence check itself failing also leaves the object alone", async () => {
+    const h = harness({
+      insertRow: async () => {
+        throw new Error("db down");
+      },
+      rowExists: async () => {
+        throw new Error("db still down");
+      },
+    });
+    await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
+    expect(h.removes).toEqual([]);
+  });
+
+  it("13a-4. the existence check is asked for this inspection and this source_ref", async () => {
+    const asked: Array<[string, string]> = [];
+    const h = harness({
+      insertRow: async () => {
+        throw new Error("db down");
+      },
+      rowExists: async (inspectionId, sourceRef) => {
+        asked.push([inspectionId, sourceRef]);
+        return false;
+      },
+    });
+    await copyFieldcallPhotos(ARGS([target(IN, MEDIA_INLET)]), h.deps);
+    expect(asked).toEqual([[INSPECTION, `fcp-item:${ITEM_IDS[IN]}`]]);
+  });
+
   it("13b. insertRow throwing after an 'already exists' upload does not remove anything", async () => {
     const h = harness({
       storage: {
-        upload: async () => ({ error: { message: "Duplicate", statusCode: "409" } }),
+        upload: async (_p, _b, opts) =>
+          opts.upsert ? { error: null } : { error: { message: "Duplicate", statusCode: "409" } },
         remove: async (p) => {
           h.removes.push(p);
         },

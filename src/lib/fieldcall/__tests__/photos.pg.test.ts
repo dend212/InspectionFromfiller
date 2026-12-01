@@ -3,7 +3,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import * as schema from "@/lib/db/schema";
 import { describePg, pgClient } from "@/test/pg";
-import { insertFieldcallPhotoRow, listSourceRefs } from "../photo-store";
+import { insertFieldcallPhotoRow, listSourceRefs, sourceRefRowExists } from "../photo-store";
 
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 const INSP = "00000000-0000-4000-8000-0000000000d4";
@@ -61,6 +61,14 @@ describePg("FieldCall photo rows (real Postgres)", () => {
       insertFieldcallPhotoRow(db, row(REF_C)),
     ]);
     expect(results.sort()).toEqual(["exists", "inserted"]);
+  });
+
+  it("sourceRefRowExists is true only for this inspection and this ref", async () => {
+    expect(await sourceRefRowExists(db, INSP, REF_A)).toBe(true);
+    expect(
+      await sourceRefRowExists(db, INSP, "fcp-item:ffffffff-0000-4000-8000-000000000000"),
+    ).toBe(false);
+    expect(await sourceRefRowExists(db, OTHER_INSP, REF_B)).toBe(false);
   });
 
   it("listSourceRefs returns only this inspection's FieldCall refs", async () => {

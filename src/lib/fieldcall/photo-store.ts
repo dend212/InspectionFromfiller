@@ -46,3 +46,19 @@ export async function listSourceRefs(db: Db, inspectionId: string): Promise<Set<
     );
   return new Set(rows.flatMap((r) => (r.ref ? [r.ref] : [])));
 }
+
+/** True when a row with this (inspection, source_ref) exists */
+export async function sourceRefRowExists(
+  db: Db,
+  inspectionId: string,
+  sourceRef: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: inspectionMedia.id })
+    .from(inspectionMedia)
+    .where(
+      and(eq(inspectionMedia.inspectionId, inspectionId), eq(inspectionMedia.sourceRef, sourceRef)),
+    )
+    .limit(1);
+  return rows.length > 0;
+}

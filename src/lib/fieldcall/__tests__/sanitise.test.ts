@@ -141,7 +141,7 @@ describe("the real PDF generation accepts sanitised imported text", () => {
   function formWith(clean: boolean): InspectionFormData {
     const f = (s: string, multiline = false) =>
       clean ? sanitiseImportedText(s, { multiline }) : s;
-    const data = getDefaultFormValues("Daniel Endres") as InspectionFormData;
+    const data = getDefaultFormValues("Daniel Endres") as unknown as InspectionFormData;
     data.facilityInfo.facilityName = f(dirty.name);
     data.facilityInfo.employeeName = f(dirty.name);
     data.facilityInfo.facilityAddress = f(dirty.address);

@@ -64,6 +64,7 @@ describe("retryFieldcallPhotos", () => {
         now: () => new Date(),
         storage: { upload, remove: vi.fn(async () => {}) },
         insertRow,
+        rowExists: async () => false,
         existingRefs: async () => existing,
         refetchPhoto,
         log: () => {},
