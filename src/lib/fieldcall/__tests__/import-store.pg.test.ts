@@ -13,8 +13,17 @@ vi.mock("@/lib/db", async () => {
   return { db: drizzle(pg(PG_URL, { prepare: false, max: 4, onnotice: () => {} }), { schema }) };
 });
 
+import { isUniqueViolation } from "@/lib/prefill/db-errors";
 import { onsiteRecordId } from "@/lib/prefill/sources";
-import { replacePhotoIssues } from "../import-store";
+import {
+  type FieldcallInspectionValues,
+  findInspectionsByFcpJobIds,
+  insertFieldcallInspection,
+  loadInspectorCandidates,
+  loadLinkedInspection,
+  replacePhotoIssues,
+  resolveInspector,
+} from "../import-store";
 
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 const INSP = "00000000-0000-4000-8000-0000000000f1";
@@ -139,6 +148,171 @@ describePg("import-store against real Postgres", () => {
       );
       await other;
       expect(await issuesOf()).toEqual([]);
+    });
+  });
+
+  // ------------------------------------------------------------------ item 10: the helpers on the real schema
+  const ADMIN = "00000000-0000-4000-8000-0000000000a1";
+  const BOTH = "00000000-0000-4000-8000-0000000000a2"; // admin AND field_tech: must be listed once
+  const OFFICE = "00000000-0000-4000-8000-0000000000a3"; // office_staff only
+  const NOROLE = "00000000-0000-4000-8000-0000000000a4"; // profile, no role at all
+  const GHOST = "00000000-0000-4000-8000-0000000000a5"; // no profile
+  const IDS = [ADMIN, BOTH, OFFICE, NOROLE];
+  const JOB_A = "3f6ce4db-2fbc-4607-8cb6-69030e616d6b";
+  const JOB_B = "9a6ce4db-2fbc-4607-8cb6-69030e616d6b";
+  const JOB_C = "1a6ce4db-2fbc-4607-8cb6-69030e616d6b";
+
+  const values = (over: Partial<FieldcallInspectionValues> = {}): FieldcallInspectionValues => ({
+    inspectorId: TECH,
+    status: "draft",
+    formData: { facilityInfo: { facilityAddress: "4821 E Cactus Rd" } },
+    fieldProvenance: {},
+    facilityAddress: "4821 E Cactus Rd",
+    facilityCity: "Scottsdale",
+    facilityZip: "85254",
+    facilityCounty: null,
+    facilityName: null,
+    customerEmail: null,
+    customerName: null,
+    apn: null,
+    fcpJobId: JOB_A,
+    fcpJobNumber: "J260176",
+    fcpImportIssues: [{ kind: "photo", key: IN, reason: "still_copying", at: NOW }],
+    ...over,
+  });
+  const cleanJobs = () =>
+    sql`DELETE FROM inspections WHERE fcp_job_id IN (${JOB_A}, ${JOB_B}, ${JOB_C})`;
+
+  describe("against the real schema", () => {
+    beforeAll(async () => {
+      await cleanJobs();
+      await sql`DELETE FROM user_roles WHERE user_id IN ${sql(IDS)}`;
+      await sql`DELETE FROM profiles WHERE id IN ${sql(IDS)}`;
+      await sql`INSERT INTO profiles (id, full_name, email) VALUES
+        (${ADMIN}, 'Zed Admin', 'zed@example.test'), (${BOTH}, 'Amy Both', 'amy@example.test'),
+        (${OFFICE}, 'Olive Office', 'olive@example.test'), (${NOROLE}, 'Nora NoRole', 'nora@example.test')`;
+      await sql`INSERT INTO user_roles (user_id, role) VALUES (${TECH}, 'field_tech') ON CONFLICT DO NOTHING`;
+      await sql`INSERT INTO user_roles (user_id, role) VALUES
+        (${ADMIN}, 'admin'), (${BOTH}, 'admin'), (${BOTH}, 'field_tech'), (${OFFICE}, 'office_staff')`;
+    });
+    afterAll(async () => {
+      await cleanJobs();
+      await sql`DELETE FROM user_roles WHERE user_id IN ${sql(IDS)}`;
+      await sql`DELETE FROM profiles WHERE id IN ${sql(IDS)}`;
+    });
+
+    describe("insertFieldcallInspection under a real race", () => {
+      it("two concurrent inserts for one FieldCall job id: exactly one row, the loser gets the unique violation, and the winner's draft is found", async () => {
+        const results = await Promise.allSettled([
+          insertFieldcallInspection(values({ inspectorId: TECH })),
+          insertFieldcallInspection(values({ inspectorId: ADMIN })),
+        ]);
+        const won = results.filter((r) => r.status === "fulfilled");
+        const lost = results.filter((r) => r.status === "rejected");
+        expect(won).toHaveLength(1);
+        expect(lost).toHaveLength(1);
+        // Drizzle wraps the driver error; the helper the route uses still sees the unique violation
+        expect(isUniqueViolation((lost[0] as PromiseRejectedResult).reason)).toBe(true);
+        const rows = await sql`SELECT id FROM inspections WHERE fcp_job_id = ${JOB_A}`;
+        expect(rows).toHaveLength(1);
+        const winnerId = (won[0] as PromiseFulfilledResult<string>).value;
+        expect(rows[0].id).toBe(winnerId);
+        const found = await findInspectionsByFcpJobIds([JOB_A]);
+        expect(found.map((r) => r.id)).toEqual([winnerId]);
+      });
+      it("stores every column the import sets, and the issues as a JSON array", async () => {
+        const id = await insertFieldcallInspection(
+          values({ fcpJobId: JOB_B, fcpJobNumber: "J2", customerEmail: "pat@example.test" }),
+        );
+        const [row] = await sql`SELECT * FROM inspections WHERE id = ${id}`;
+        expect(row).toMatchObject({
+          inspector_id: TECH,
+          status: "draft",
+          fcp_job_id: JOB_B,
+          fcp_job_number: "J2",
+          facility_city: "Scottsdale",
+          customer_email: "pat@example.test",
+        });
+        expect(row.fcp_import_issues).toEqual([
+          { kind: "photo", key: IN, reason: "still_copying", at: NOW },
+        ]);
+        expect(row.form_data).toEqual({ facilityInfo: { facilityAddress: "4821 E Cactus Rd" } });
+      });
+      it("a job number over 32 characters is refused by the database check (the mapper cuts it first)", async () => {
+        await expect(
+          insertFieldcallInspection(values({ fcpJobId: JOB_C, fcpJobNumber: "J".repeat(33) })),
+        ).rejects.toBeTruthy();
+      });
+    });
+
+    describe("findInspectionsByFcpJobIds", () => {
+      it("returns the linked rows with id, inspector, status and job id", async () => {
+        const rows = await findInspectionsByFcpJobIds([JOB_A, JOB_B, JOB_C]);
+        expect(rows.map((r) => r.fcpJobId).sort()).toEqual([JOB_A, JOB_B].sort());
+        const b = rows.find((r) => r.fcpJobId === JOB_B);
+        expect(b).toMatchObject({ inspectorId: TECH, status: "draft" });
+      });
+      it("matches an upper-case id, ignores ids that are not UUIDs, and makes no query for none", async () => {
+        const rows = await findInspectionsByFcpJobIds([
+          JOB_B.toUpperCase(),
+          "not-a-uuid",
+          "'; DROP TABLE inspections; --",
+        ]);
+        expect(rows.map((r) => r.fcpJobId)).toEqual([JOB_B]);
+        expect(await findInspectionsByFcpJobIds([])).toEqual([]);
+        expect(await findInspectionsByFcpJobIds(["nope"])).toEqual([]);
+      });
+      it("never returns inspections that have no FieldCall link", async () => {
+        expect(await findInspectionsByFcpJobIds([INSP])).toEqual([]);
+      });
+    });
+
+    describe("loadInspectorCandidates", () => {
+      it("lists admin and field_tech profiles once each, sorted by name; office_staff-only and role-less profiles are not listed", async () => {
+        const list = await loadInspectorCandidates();
+        const mine = list.filter((p) => IDS.includes(p.id));
+        expect(mine.map((p) => p.fullName)).toEqual(["Amy Both", "Zed Admin"]);
+        expect(list.filter((p) => p.id === BOTH)).toHaveLength(1);
+        expect(list.some((p) => p.id === OFFICE || p.id === NOROLE)).toBe(false);
+        const names = list.map((p) => p.fullName);
+        expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+      });
+    });
+
+    describe("resolveInspector", () => {
+      it("accepts a chosen admin, a chosen field_tech, and a person with both roles", async () => {
+        expect(await resolveInspector(ADMIN)).toEqual({ id: ADMIN, fullName: "Zed Admin" });
+        expect(await resolveInspector(TECH)).toMatchObject({ id: TECH });
+        expect(await resolveInspector(BOTH)).toEqual({ id: BOTH, fullName: "Amy Both" });
+      });
+      it("the default inspector needs a role too: an office_staff-only default and a role-less default are refused", async () => {
+        expect(await resolveInspector(OFFICE)).toBeNull();
+        expect(await resolveInspector(NOROLE)).toBeNull();
+      });
+      it("refuses an unknown id", async () => {
+        expect(await resolveInspector(GHOST)).toBeNull();
+      });
+    });
+
+    describe("loadLinkedInspection", () => {
+      it("returns the link columns and the issue list of an imported draft", async () => {
+        const [b] = await findInspectionsByFcpJobIds([JOB_B]);
+        const row = await loadLinkedInspection(b.id);
+        expect(row).toEqual({
+          id: b.id,
+          inspectorId: TECH,
+          status: "draft",
+          fcpJobId: JOB_B,
+          fcpJobNumber: "J2",
+          fcpImportIssues: [{ kind: "photo", key: IN, reason: "still_copying", at: NOW }],
+        });
+      });
+      it("returns an inspection without a link with null columns and an empty list, and null for a missing id", async () => {
+        const row = await loadLinkedInspection(INSP);
+        expect(row).toMatchObject({ id: INSP, fcpJobId: null, fcpJobNumber: null });
+        expect(Array.isArray(row?.fcpImportIssues)).toBe(true);
+        expect(await loadLinkedInspection("00000000-0000-4000-8000-0000000000ff")).toBeNull();
+      });
     });
   });
 });
