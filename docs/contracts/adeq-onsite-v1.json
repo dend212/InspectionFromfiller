@@ -1,0 +1,965 @@
+{
+  "contract": "adeq-onsite",
+  "version": 1,
+  "reportForm": "adeq_gws432",
+  "templateName": "ADEQ On-Site Inspection",
+  "items": [
+    {
+      "key": "adeq.tank.size_gallons",
+      "inputType": "number",
+      "requiresPhoto": false,
+      "number": {
+        "unit": "gal",
+        "min": 200,
+        "max": 10000,
+        "integer": true,
+        "allowNotDetermined": true
+      }
+    },
+    {
+      "key": "adeq.tank.inlet_baffle",
+      "inputType": "select",
+      "requiresPhoto": true,
+      "options": [
+        "present_operational",
+        "present_not_operational",
+        "not_present",
+        "not_determined"
+      ],
+      "photoOptionalFor": [
+        "not_determined"
+      ]
+    },
+    {
+      "key": "adeq.tank.outlet_baffle",
+      "inputType": "select",
+      "requiresPhoto": true,
+      "options": [
+        "present_operational",
+        "present_not_operational",
+        "not_present",
+        "not_determined"
+      ],
+      "photoOptionalFor": [
+        "not_determined"
+      ]
+    },
+    {
+      "key": "adeq.tank.effluent_filter_present",
+      "inputType": "yes_no",
+      "requiresPhoto": false
+    },
+    {
+      "key": "adeq.tank.pumped",
+      "inputType": "yes_no",
+      "requiresPhoto": false
+    },
+    {
+      "key": "adeq.drainfield.flow_test_done",
+      "inputType": "yes_no",
+      "requiresPhoto": false
+    },
+    {
+      "key": "adeq.drainfield.flow_test_notes",
+      "inputType": "text",
+      "requiresPhoto": false
+    },
+    {
+      "key": "adeq.overall.tank_condition",
+      "inputType": "select",
+      "requiresPhoto": false,
+      "options": [
+        "operational",
+        "operational_with_concerns",
+        "not_operational",
+        "not_determined"
+      ]
+    },
+    {
+      "key": "adeq.overall.drainfield_condition",
+      "inputType": "select",
+      "requiresPhoto": false,
+      "options": [
+        "operational",
+        "operational_with_concerns",
+        "not_operational",
+        "not_determined"
+      ]
+    },
+    {
+      "key": "adeq.overall.water_source",
+      "inputType": "select",
+      "requiresPhoto": false,
+      "options": [
+        "municipal",
+        "private_company",
+        "private_well",
+        "shared_well",
+        "hauled_water",
+        "not_determined"
+      ]
+    },
+    {
+      "key": "adeq.overall.notable_concerns",
+      "inputType": "text",
+      "requiresPhoto": false
+    }
+  ],
+  "responses": {
+    "list": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "jobId": {
+                "type": "string"
+              },
+              "jobNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "jobTypeName": {
+                "type": "string"
+              },
+              "inspectionDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "customerName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "serviceAddress": {
+                "type": "object",
+                "properties": {
+                  "line1": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "line2": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "city": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "state": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "zip": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "useParcel": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "apn": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "line1",
+                  "line2",
+                  "city",
+                  "state",
+                  "zip",
+                  "useParcel",
+                  "apn"
+                ],
+                "additionalProperties": false
+              },
+              "techs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "primary": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "email",
+                    "primary"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "onSite": {
+                "type": "object",
+                "properties": {
+                  "checklist": {
+                    "enum": [
+                      "adeq_onsite",
+                      "legacy",
+                      "none"
+                    ]
+                  },
+                  "requiredTotal": {
+                    "type": "integer"
+                  },
+                  "requiredDone": {
+                    "type": "integer"
+                  },
+                  "photos": {
+                    "type": "integer"
+                  },
+                  "finishedWithOverride": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "checklist",
+                  "requiredTotal",
+                  "requiredDone",
+                  "photos",
+                  "finishedWithOverride"
+                ],
+                "additionalProperties": false
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "holdUntilPaid": {
+                    "type": "boolean"
+                  },
+                  "payment": {
+                    "enum": [
+                      "clear",
+                      "owed",
+                      "no_invoice"
+                    ]
+                  },
+                  "balanceCents": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "holdUntilPaid",
+                  "payment",
+                  "balanceCents"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "jobId",
+              "jobNumber",
+              "status",
+              "jobTypeName",
+              "inspectionDate",
+              "customerName",
+              "serviceAddress",
+              "techs",
+              "onSite",
+              "report"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "jobs",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "contractVersion": {
+          "const": 1
+        },
+        "job": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string"
+            },
+            "jobTypeName": {
+              "type": "string"
+            },
+            "inspectionDate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "url": {
+              "type": "string"
+            },
+            "visits": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "integer"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "completedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "techNames": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "number",
+                  "status",
+                  "completedAt",
+                  "techNames"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "number",
+            "status",
+            "jobTypeName",
+            "inspectionDate",
+            "url",
+            "visits"
+          ],
+          "additionalProperties": false
+        },
+        "customer": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "email"
+          ],
+          "additionalProperties": false
+        },
+        "property": {
+          "type": "object",
+          "properties": {
+            "line1": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "line2": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "city": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "zip": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "useParcel": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "apn": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tankCount": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "line1",
+            "line2",
+            "city",
+            "state",
+            "zip",
+            "useParcel",
+            "apn",
+            "tankCount"
+          ],
+          "additionalProperties": false
+        },
+        "techs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "primary": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "userId",
+              "name",
+              "email",
+              "primary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "report": {
+          "type": "object",
+          "properties": {
+            "needsReport": {
+              "type": "boolean"
+            },
+            "holdUntilPaid": {
+              "type": "boolean"
+            },
+            "payment": {
+              "enum": [
+                "clear",
+                "owed",
+                "no_invoice"
+              ]
+            },
+            "balanceCents": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "sentAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "needsReport",
+            "holdUntilPaid",
+            "payment",
+            "balanceCents",
+            "sentAt"
+          ],
+          "additionalProperties": false
+        },
+        "onSite": {
+          "type": "object",
+          "properties": {
+            "checklist": {
+              "enum": [
+                "adeq_onsite",
+                "legacy",
+                "none"
+              ]
+            },
+            "finishedWithOverride": {
+              "type": "boolean"
+            },
+            "requiredMissing": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "reasons": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "unchecked",
+                        "value",
+                        "photo"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "reasons"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "answers": {
+              "type": "object",
+              "patternProperties": {
+                "^adeq\\.": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "const": "answered"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "valueLabel": {
+                          "type": "string"
+                        },
+                        "answeredAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "answeredBy": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "photo": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "ok"
+                                },
+                                "mediaId": {
+                                  "type": "string"
+                                },
+                                "mimeType": {
+                                  "type": "string"
+                                },
+                                "sizeBytes": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "expiresAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "mediaId",
+                                "mimeType",
+                                "sizeBytes",
+                                "url",
+                                "expiresAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "rejected"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "missing"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "status",
+                        "value",
+                        "valueLabel",
+                        "answeredAt",
+                        "answeredBy",
+                        "photo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "const": "unanswered"
+                        },
+                        "photo": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "ok"
+                                },
+                                "mediaId": {
+                                  "type": "string"
+                                },
+                                "mimeType": {
+                                  "type": "string"
+                                },
+                                "sizeBytes": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "expiresAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "mediaId",
+                                "mimeType",
+                                "sizeBytes",
+                                "url",
+                                "expiresAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "rejected"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "missing"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "status",
+                        "photo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "const": "invalid"
+                        },
+                        "reason": {
+                          "enum": [
+                            "not_an_option",
+                            "out_of_range",
+                            "partial_number"
+                          ]
+                        },
+                        "photo": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "ok"
+                                },
+                                "mediaId": {
+                                  "type": "string"
+                                },
+                                "mimeType": {
+                                  "type": "string"
+                                },
+                                "sizeBytes": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "expiresAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "mediaId",
+                                "mimeType",
+                                "sizeBytes",
+                                "url",
+                                "expiresAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "rejected"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "const": "missing"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "status",
+                        "reason",
+                        "photo"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "legacyAnswers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "checklistName": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "completed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "checklistName",
+                  "label",
+                  "value",
+                  "completed"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "unknownKeys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "checklist",
+            "finishedWithOverride",
+            "requiredMissing",
+            "answers",
+            "legacyAnswers",
+            "unknownKeys"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "contractVersion",
+        "job",
+        "customer",
+        "property",
+        "techs",
+        "report",
+        "onSite"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "enum": [
+            "unauthorized",
+            "wrong_key_scope",
+            "creator_not_authorized",
+            "rate_limited",
+            "invalid_query",
+            "invalid_job_id",
+            "not_found",
+            "not_ready",
+            "internal_error"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "middleware401": "An unauthenticated request without a Bearer header is answered by middleware with a different 401 body; clients must treat any 401 as a key failure."
+}

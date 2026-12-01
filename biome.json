@@ -38,7 +38,8 @@
       "**/*.json",
       "!**/node_modules",
       "!**/.next",
-      "!**/src/components/ui"
+      "!**/src/components/ui",
+      "!**/docs/contracts"
     ]
   }
 }
