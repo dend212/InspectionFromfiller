@@ -5,6 +5,7 @@ const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { toast } from "sonner";
 import { FieldcallReportStatus } from "../fieldcall-report-status";
 
 const props = {
@@ -76,5 +77,18 @@ describe("FieldCall report status", () => {
     );
     expect(container).toHaveTextContent(text);
     expect(container.textContent).not.toMatch(/[—–]/);
+  });
+  it("does not claim a superseded retry succeeded or that the report changed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "superseded" }) }),
+    );
+    render(<FieldcallReportStatus {...props} status="failed" />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "The FieldCall status changed during the update. Refresh to see the current status.",
+      ),
+    );
   });
 });
