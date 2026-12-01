@@ -37,7 +37,7 @@ const STATUS_BADGE_STYLES: Record<string, string> = {
 };
 
 const FLUSH_FAILED_MESSAGE =
-  "Couldn't save your latest changes — fix the save error, then try again";
+  "Couldn't save your latest changes. Fix the save error, then try again";
 
 interface ReviewActionsProps {
   inspectionId: string;

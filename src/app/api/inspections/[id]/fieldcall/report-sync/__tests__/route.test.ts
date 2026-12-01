@@ -53,4 +53,28 @@ describe("report sync retry", () => {
       expect.objectContaining({ sentByName: "Original sender", expectedCompletedAt: completedAt }),
     );
   });
+  it("rejects a field tech and an unlinked target", async () => {
+    mocks.auth.mockResolvedValueOnce({ ok: true, user: { id }, role: "field_tech" });
+    expect((await POST(request(), params)).status).toBe(403);
+    mocks.load.mockResolvedValueOnce(null);
+    expect((await POST(request(), params)).status).toBe(404);
+  });
+  it("rejects missing PDFs and enforces the retry limit", async () => {
+    mocks.load.mockResolvedValueOnce({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: null,
+      completedAt: null,
+    });
+    expect((await POST(request(), params)).status).toBe(409);
+    mocks.load.mockResolvedValueOnce({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt: new Date(),
+      sentAt: new Date(),
+    });
+    mocks.token.mockReturnValueOnce({ ok: false, retryAfterSeconds: 60 });
+    expect((await POST(request(), params)).status).toBe(429);
+  });
 });

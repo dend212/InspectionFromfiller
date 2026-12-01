@@ -22,6 +22,12 @@ describe("FieldCall report contract", () => {
       );
       expect(() => parse(fixture)).not.toThrow();
       expect(() => parse({ ...fixture, extra: true })).toThrow();
+      const missing = { ...fixture };
+      delete missing[name === "report-get" ? "payment" : "pdf"];
+      expect(() => parse(missing)).toThrow();
+      expect(() =>
+        parse({ ...fixture, [name === "report-get" ? "payment" : "pdf"]: "invalid" }),
+      ).toThrow();
     }
   });
 });
