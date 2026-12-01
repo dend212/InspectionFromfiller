@@ -32,6 +32,7 @@ function stored(id: string, over: Partial<MatchCandidateRow> = {}): MatchCandida
     inspectionDate: "2026-10-06",
     createdAt: new Date("2026-10-06T19:12:00.000Z"),
     workizJobId: null,
+    fcpJobId: null,
     inspectorName: "Sam Sample",
     ...over,
   };
@@ -92,6 +93,18 @@ describe("findPossibleDuplicatesBatch", () => {
     expect(results.get("JOB-A")?.matches.map((m) => m.inspectionId)).toEqual(["a-match"]);
     expect(results.get("JOB-B")?.matches.map((m) => m.inspectionId)).toEqual(["b-match"]);
     expect(results.get("JOB-C")).toEqual({ matches: [], hiddenCount: 0, truncated: false });
+  });
+
+  it("passes excludeFcpJobIds through and does not need excludeWorkizJobIds", async () => {
+    mockFindCandidates.mockResolvedValue({
+      rows: [stored("own", { fcpJobId: "fcp-1" }), stored("other", { fcpJobId: "fcp-2" })],
+      capHit: false,
+    });
+    const results = await findPossibleDuplicatesBatch(
+      [{ key: "A", query: q({ facilityAddress: "100 E Example Rd", facilityZip: "85331" }), excludeFcpJobIds: ["fcp-1"] }],
+      ADMIN,
+    );
+    expect(results.get("A")?.matches.map((m) => m.inspectionId)).toEqual(["other"]);
   });
 
   it("no store call when no item has a query", async () => {

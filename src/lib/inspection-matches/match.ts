@@ -85,12 +85,14 @@ export function buildMatchResult(
   query: MatchQuery,
   rows: MatchCandidateRow[],
   viewer: MatchViewer,
-  opts: { limit: number; candidateCapHit: boolean; excludeWorkizJobIds?: string[] },
+  opts: { limit: number; candidateCapHit: boolean; excludeWorkizJobIds?: string[]; excludeFcpJobIds?: string[] },
 ): InspectionMatchResult {
   // A picker row's own import is skipped: its Open existing button already covers it
   const ownImport = new Set((opts.excludeWorkizJobIds ?? []).filter(Boolean));
+  const ownFcpImport = new Set((opts.excludeFcpJobIds ?? []).filter(Boolean));
   const matched = rows
     .filter((row) => !(row.workizJobId && ownImport.has(row.workizJobId)))
+    .filter((row) => !(row.fcpJobId && ownFcpImport.has(row.fcpJobId)))
     .map((row) => ({ row, reasons: matchReasons(query, row) }))
     .filter((m) => m.reasons.length > 0)
     .sort((a, b) => rank(a.reasons) - rank(b.reasons) || b.row.createdAt.getTime() - a.row.createdAt.getTime());

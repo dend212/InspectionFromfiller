@@ -48,6 +48,7 @@ function row(id: string): MatchCandidateRow {
     inspectionDate: "2026-10-06",
     createdAt: new Date("2026-10-06T19:12:00.000Z"),
     workizJobId: null,
+    fcpJobId: null,
     inspectorName: "Sam Sample",
   };
 }
@@ -88,6 +89,11 @@ describe("candidateQuery SQL", () => {
 
   it("returns null with nothing to match on", () => {
     expect(candidateQuery(offlineDb, { houseNumbers: [], apnKeys: [], limit: 5 })).toBeNull();
+  });
+
+  it("selects fcp_job_id so a picker row's own FieldCall import can be skipped", () => {
+    expect(CANDIDATE_FIELDS.fcpJobId).toBe(inspections.fcpJobId);
+    expect(toSql({ houseNumbers: ["100"], apnKeys: [], limit: 5 }).sql).toContain('"fcp_job_id"');
   });
 
   it("selects createdAt through the typed timestamp column, which maps to a UTC Date", () => {

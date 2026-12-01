@@ -30,6 +30,7 @@ function stored(over: Partial<MatchCandidateRow> = {}): MatchCandidateRow {
     inspectionDate: null,
     createdAt: new Date("2026-10-06T19:12:00.000Z"),
     workizJobId: null,
+    fcpJobId: null,
     inspectorName: "Sam Sample",
     ...over,
   };
@@ -188,6 +189,12 @@ describe("buildMatchResult", () => {
   it("excludeWorkizJobIds skips only that job's own import", () => {
     const rows = [both({ id: "own-import", workizJobId: "AB12CD" }), both({ id: "other", workizJobId: "ZZ99ZZ" })];
     const result = buildMatchResult(input, rows, ADMIN, { ...opts, excludeWorkizJobIds: ["AB12CD", "JOB-AbCdEfGhIjKlMnOp"] });
+    expect(result.matches.map((m) => m.inspectionId)).toEqual(["other"]);
+  });
+
+  it("a picker row's own FieldCall import is skipped, another job's is not", () => {
+    const rows = [both({ id: "own-import", fcpJobId: "job-1" }), both({ id: "other", fcpJobId: "job-2" })];
+    const result = buildMatchResult(input, rows, ADMIN, { ...opts, excludeFcpJobIds: ["job-1"] });
     expect(result.matches.map((m) => m.inspectionId)).toEqual(["other"]);
   });
 

@@ -18,7 +18,8 @@ import { findMatchCandidates } from "./store";
 export interface MatchBatchItem {
   key: string;
   query: MatchQuery | null;
-  excludeWorkizJobIds: string[];
+  excludeWorkizJobIds?: string[];
+  excludeFcpJobIds?: string[];
 }
 
 const EMPTY: InspectionMatchResult = { matches: [], hiddenCount: 0, truncated: false };
@@ -77,6 +78,7 @@ export async function findPossibleDuplicatesBatch(
         limit,
         candidateCapHit: capHit,
         excludeWorkizJobIds: item.excludeWorkizJobIds,
+        excludeFcpJobIds: item.excludeFcpJobIds,
       }),
     );
   }

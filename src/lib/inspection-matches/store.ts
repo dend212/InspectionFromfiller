@@ -23,6 +23,7 @@ export interface MatchCandidateRow {
   inspectionDate: string | null;
   createdAt: Date;
   workizJobId: string | null;
+  fcpJobId: string | null;
   inspectorName: string | null;
 }
 
@@ -53,6 +54,7 @@ export const CANDIDATE_FIELDS = {
   inspectionDate: sql<string | null>`${inspections.formData} -> 'facilityInfo' ->> 'dateOfInspection'`,
   createdAt: inspections.createdAt,
   workizJobId: inspections.workizJobId,
+  fcpJobId: inspections.fcpJobId,
   inspectorName: profiles.fullName,
 };
 

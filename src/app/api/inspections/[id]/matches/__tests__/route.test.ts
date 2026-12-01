@@ -39,6 +39,7 @@ function stored(over: Partial<MatchCandidateRow> = {}): MatchCandidateRow {
     inspectionDate: "2026-10-06",
     createdAt: new Date("2026-10-06T19:12:00.000Z"),
     workizJobId: null,
+    fcpJobId: null,
     inspectorName: "Sam Sample",
     ...over,
   };
