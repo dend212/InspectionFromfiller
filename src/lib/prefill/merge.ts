@@ -47,6 +47,25 @@ function userEntryOf(existing: ProvenanceEntry | undefined): UserEntry | undefin
   return rest;
 }
 
+const TANK_CAPACITY_RE = /^(septicTank\.tanks\.\d+)\.tankCapacity$/;
+
+/**
+ * True when the tech answered "can't tell" for this tank's size on site: the capacity basis holds an
+ * on-site `not_determined` answer (prefilled or verified). A capacity proposed later (a permit) must then
+ * wait as a chip, otherwise the form would print a size next to "Not determined".
+ */
+function onsiteSizeNotDetermined(fieldPath: string, provenance: FieldProvenance): boolean {
+  const m = TANK_CAPACITY_RE.exec(fieldPath);
+  if (!m) return false;
+  const basis = userEntryOf(provenance[`${m[1]}.capacityBasis`]);
+  return (
+    !!basis &&
+    isOnsiteEntry(basis) &&
+    basis.value === "not_determined" &&
+    (basis.state === "prefilled" || basis.state === "verified")
+  );
+}
+
 /** Loose equality for form values: trimmed strings, element-wise arrays, strict otherwise */
 export function valuesEqual(a: unknown, b: unknown): boolean {
   if (typeof a === "string" && typeof b === "string") return a.trim() === b.trim();
@@ -125,6 +144,11 @@ export function mergeProposals(
     ) {
       if (valuesEqual(current, proposal.value)) continue;
       next[fieldPath] = { ...base, state: "suggested", value: proposal.value, prior: userEntry };
+      continue;
+    }
+    // "Can't tell the size" on site: a permit's size waits for the office as a chip
+    if (onsiteSizeNotDetermined(fieldPath, next)) {
+      if (!valuesEqual(current, proposal.value)) suggest();
       continue;
     }
     if (proposal.provenance.confidence < PREFILL_FILL_THRESHOLD) {

@@ -57,6 +57,8 @@ export const NOOP_PROVENANCE: ProvenanceContextValue = {
 
 const ProvenanceContext = React.createContext<ProvenanceContextValue>(NOOP_PROVENANCE);
 
+const TANK_CAPACITY_KEY_RE = /^(septicTank\.tanks\.\d+)\.tankCapacity$/;
+
 export const PROVENANCE_SAVE_DEBOUNCE_MS = 1000;
 
 interface ProvenanceProviderProps {
@@ -207,11 +209,46 @@ export function ProvenanceProvider({
         shouldDirty: true,
         shouldValidate: true,
       });
+      // A size accepted over "can't tell the size": the basis must leave "not determined" with it, or the
+      // form would print a capacity next to a ticked "Not determined" (and its stale reason)
+      const tankBase = TANK_CAPACITY_KEY_RE.exec(key)?.[1];
+      const basisKey = tankBase ? `${tankBase}.capacityBasis` : undefined;
+      const reasonKey = tankBase ? `${tankBase}.capacityNotDeterminedReason` : undefined;
+      const switchBasis =
+        basisKey !== undefined &&
+        form.getValues(basisKey as FieldPath<InspectionFormData>) === "not_determined";
+      const basisChip = basisKey ? provenanceRef.current[basisKey] : undefined;
+      const basisValue =
+        basisChip?.state === "suggested" && basisChip.kind === "fill" && typeof basisChip.value === "string"
+          ? basisChip.value
+          : current.source === "permit"
+            ? "permit_document"
+            : "estimate";
+      if (switchBasis && basisKey && reasonKey) {
+        form.setValue(basisKey as FieldPath<InspectionFormData>, basisValue as never, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+        form.setValue(reasonKey as FieldPath<InspectionFormData>, "" as never, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
       update((prev) => {
         const latest = prev[key];
         if (!latest) return prev;
+        const at = new Date().toISOString();
         const { prior: _prior, ...rest } = latest;
-        return { ...prev, [key]: { ...rest, state: "prefilled", at: new Date().toISOString() } };
+        const next: FieldProvenance = { ...prev, [key]: { ...rest, state: "prefilled", at } };
+        if (switchBasis && basisKey && reasonKey) {
+          const { prior: _basisPrior, ...basisRest } = prev[basisKey] ?? latest;
+          next[basisKey] =
+            prev[basisKey]?.state === "suggested"
+              ? { ...basisRest, state: "prefilled", at }
+              : { ...rest, value: basisValue, state: "prefilled", at };
+          delete next[reasonKey];
+        }
+        return next;
       });
     },
     [form, update, clear],

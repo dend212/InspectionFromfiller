@@ -8,7 +8,10 @@ import {
   permitDocDate,
   permitDocRank,
 } from "@/lib/prefill/map-facts-to-fields";
-import type { ProposalAuthority, ProposedField } from "@/lib/prefill/types";
+import { mergeProposals } from "@/lib/prefill/merge";
+import type { FieldProvenance, ProposalAuthority, ProposedField } from "@/lib/prefill/types";
+import { getDefaultFormValues } from "@/lib/validators/inspection";
+import type { InspectionFormData } from "@/types/inspection";
 
 const f = <T>(value: T, confidence = 0.9, page = 1, evidence = `ev:${String(value)}`) => ({
   value,
@@ -995,5 +998,44 @@ describe("dedupeProposals", () => {
       const reversed = dedupeProposals([fromNot, listing("designFlow.numberOfBedrooms", "4", 0.95)]);
       expect(reversed[0]).toBe(fromNot);
     });
+  });
+});
+
+describe("mapPermitFacts over an on-site 'can't tell' answer (review item 4)", () => {
+  const onsite = (path: string, over: Partial<FieldProvenance[string]>): FieldProvenance[string] => ({
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: "",
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: `fcp-item:${path}`,
+    at: "2026-12-11T10:00:00.000Z",
+    ...over,
+  });
+
+  it("the permit's tank size and basis arrive as chips, so the form never prints a size next to 'Not determined'", () => {
+    const form = getDefaultFormValues("Tech") as unknown as InspectionFormData;
+    form.septicTank.tanks = [
+      {
+        capacityBasis: "not_determined",
+        capacityNotDeterminedReason: "Could not be determined on site",
+      } as InspectionFormData["septicTank"]["tanks"][0],
+    ];
+    const proposals = mapPermitFacts(daFacts(), record, { now: NOW });
+    const { fills, provenance } = mergeProposals(
+      form,
+      { "septicTank.tanks.0.capacityBasis": onsite("size", { value: "not_determined" }) },
+      proposals,
+      { runId: "run-1", now: NOW.toISOString() },
+    );
+    expect(fills.map((x) => x.fieldPath)).not.toContain("septicTank.tanks.0.tankCapacity");
+    expect(fills.map((x) => x.fieldPath)).not.toContain("septicTank.tanks.0.capacityBasis");
+    expect(provenance["septicTank.tanks.0.tankCapacity"]).toMatchObject({ state: "suggested", value: "1250" });
+    expect(provenance["septicTank.tanks.0.capacityBasis"]).toMatchObject({
+      state: "suggested",
+      value: "permit_document",
+    });
+    expect(provenance["septicTank.tanks.0.capacityBasis"].prior?.value).toBe("not_determined");
   });
 });

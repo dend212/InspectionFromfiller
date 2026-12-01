@@ -890,3 +890,125 @@ describe("on-site FieldCall answers (spec 4.7)", () => {
     expect(provenance[CAP].prior).toBeUndefined();
   });
 });
+
+describe("on-site 'can't tell the tank size' followed by a permit (review item 4)", () => {
+  const CAP = "septicTank.tanks.0.tankCapacity";
+  const BASIS = "septicTank.tanks.0.capacityBasis";
+  const REASON = "septicTank.tanks.0.capacityNotDeterminedReason";
+  const ITEM = "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+  const basisEntry = (over: Partial<ProvenanceEntry> = {}): ProvenanceEntry => ({
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: "not_determined",
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: ITEM,
+    at: "2026-12-11T10:00:00.000Z",
+    ...over,
+  });
+  const undeterminedForm = () =>
+    form((d) => {
+      d.septicTank.tanks = [
+        {
+          tankCapacity: "",
+          capacityBasis: "not_determined",
+          capacityNotDeterminedReason: "Could not be determined on site",
+        } as InspectionFormData["septicTank"]["tanks"][0],
+      ];
+    });
+
+  it("a permit capacity and basis become chips, nothing is filled, the on-site basis is parked", () => {
+    const { fills, provenance } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry() },
+      [proposal(CAP, "1000", 1), proposal(BASIS, "permit_document", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toMatchObject({ state: "suggested", value: "1000", source: "permit" });
+    expect(provenance[BASIS]).toMatchObject({ state: "suggested", value: "permit_document" });
+    expect(provenance[BASIS].prior).toEqual(basisEntry());
+  });
+
+  it("a permit capacity alone (no basis proposal) is still a chip, never a silent fill", () => {
+    const { fills, provenance } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry() },
+      [proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP]).toMatchObject({ state: "suggested", value: "1000" });
+  });
+
+  it("the order of the two proposals does not matter", () => {
+    const { fills, provenance } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry() },
+      [proposal(BASIS, "permit_document", 1), proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP].state).toBe("suggested");
+  });
+
+  it("a verified on-site 'not determined' basis also holds the capacity as a chip", () => {
+    const { fills, provenance } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry({ state: "verified" }) },
+      [proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[CAP].state).toBe("suggested");
+  });
+
+  it("once the office changed the basis (edited, now an estimate) the capacity fills as usual", () => {
+    const f = form((d) => {
+      d.septicTank.tanks = [
+        { tankCapacity: "", capacityBasis: "estimate" } as InspectionFormData["septicTank"]["tanks"][0],
+      ];
+    });
+    const { fills, provenance } = mergeProposals(
+      f,
+      { [BASIS]: basisEntry({ state: "edited", value: "estimate" }) },
+      [proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([{ fieldPath: CAP, value: "1000" }]);
+    expect(provenance[CAP].state).toBe("prefilled");
+  });
+
+  it("a non-FieldCall 'not determined' basis does not hold the capacity (only the on-site answer does)", () => {
+    const { fills } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry({ source: "scan", recordId: undefined }) },
+      [proposal(CAP, "1000", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([{ fieldPath: CAP, value: "1000" }]);
+  });
+
+  it("other tanks are not held back by tank 0's answer", () => {
+    const t1 = "septicTank.tanks.1.tankCapacity";
+    const { fills } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry() },
+      [proposal(t1, "500", 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([{ fieldPath: t1, value: "500" }]);
+  });
+
+  it("the reason entry is untouched by the merge", () => {
+    const reason = basisEntry({ value: "Could not be determined on site" });
+    const { provenance } = mergeProposals(
+      undeterminedForm(),
+      { [BASIS]: basisEntry(), [REASON]: reason },
+      [proposal(CAP, "1000", 1), proposal(BASIS, "permit_document", 1)],
+      OPTS,
+    );
+    expect(provenance[REASON]).toEqual(reason);
+  });
+});

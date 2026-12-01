@@ -771,3 +771,97 @@ describe("parked on-site FieldCall answer", () => {
     expect(result.current.entry?.recordId).toBeUndefined();
   });
 });
+
+describe("accepting a permit size over an on-site 'can't tell' (review item 4)", () => {
+  const CAP = "septicTank.tanks.0.tankCapacity";
+  const BASIS = "septicTank.tanks.0.capacityBasis";
+  const REASON = "septicTank.tanks.0.capacityNotDeterminedReason";
+  const onsiteRecord = "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+  const onsite = (value: string) =>
+    entry({
+      source: "fieldcall",
+      value,
+      confidence: 1,
+      explanation: "From the FieldCall on-site checklist (J260176)",
+      recordId: onsiteRecord,
+    });
+  const undeterminedTank = {
+    ...createEmptyTank(),
+    tankCapacity: "",
+    capacityBasis: "not_determined",
+    capacityNotDeterminedReason: "Could not be determined on site",
+  };
+  const capChip = entry({ source: "permit", state: "suggested", value: "1000", confidence: 1 });
+  const basisChip = {
+    ...entry({ source: "permit", state: "suggested", value: "permit_document", confidence: 1 }),
+    prior: onsite("not_determined"),
+  };
+  const setup = (initial: FieldProvenance) => {
+    const formRef: FormRef = { current: null };
+    const hook = renderHook(() => useProvenance(CAP), {
+      wrapper: makeWrapper({ formRef, tanks: [undeterminedTank], initial }),
+    });
+    return { formRef, ...hook };
+  };
+
+  it("accepting the capacity chip also takes the basis chip, so no contradictory pair is saved", () => {
+    const { formRef, result } = setup({
+      [CAP]: capChip,
+      [BASIS]: basisChip,
+      [REASON]: onsite("Could not be determined on site"),
+    });
+    act(() => result.current.acceptSuggestion(CAP));
+    const tank = formRef.current?.getValues("septicTank.tanks.0");
+    expect(tank).toMatchObject({ tankCapacity: "1000", capacityBasis: "permit_document" });
+    expect(tank?.capacityNotDeterminedReason).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(PROVENANCE_SAVE_DEBOUNCE_MS);
+    });
+    const saved = lastPatchBody().fieldProvenance;
+    expect(saved[CAP]).toMatchObject({ state: "prefilled", value: "1000" });
+    expect(saved[BASIS]).toMatchObject({ state: "prefilled", value: "permit_document", source: "permit" });
+    expect(saved[BASIS]).not.toHaveProperty("prior");
+    expect(saved).not.toHaveProperty(REASON);
+  });
+
+  it("with only the capacity chip pending, the basis still leaves 'not determined' (permit document)", () => {
+    const { formRef, result } = setup({ [CAP]: capChip, [BASIS]: onsite("not_determined") });
+    act(() => result.current.acceptSuggestion(CAP));
+    expect(formRef.current?.getValues("septicTank.tanks.0")).toMatchObject({
+      tankCapacity: "1000",
+      capacityBasis: "permit_document",
+    });
+    act(() => {
+      vi.advanceTimersByTime(PROVENANCE_SAVE_DEBOUNCE_MS);
+    });
+    expect(lastPatchBody().fieldProvenance[BASIS]).toMatchObject({
+      state: "prefilled",
+      value: "permit_document",
+    });
+  });
+
+  it("dismissing both chips restores the on-site 'not determined' basis and leaves the size empty", () => {
+    const { formRef, result } = setup({ [CAP]: capChip, [BASIS]: basisChip });
+    act(() => result.current.dismissSuggestion(CAP));
+    act(() => result.current.dismissSuggestion(BASIS));
+    expect(result.current.get(BASIS)).toEqual(onsite("not_determined"));
+    expect(result.current.get(CAP)).toBeUndefined();
+    expect(formRef.current?.getValues("septicTank.tanks.0")).toMatchObject({
+      tankCapacity: "",
+      capacityBasis: "not_determined",
+    });
+  });
+
+  it("accepting a capacity on a tank whose basis is not 'not determined' leaves the basis alone", () => {
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(CAP), {
+      wrapper: makeWrapper({
+        formRef,
+        tanks: [{ ...createEmptyTank(), capacityBasis: "estimate" }],
+        initial: { [CAP]: capChip },
+      }),
+    });
+    act(() => result.current.acceptSuggestion(CAP));
+    expect(formRef.current?.getValues("septicTank.tanks.0.capacityBasis")).toBe("estimate");
+  });
+});
