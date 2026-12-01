@@ -55,8 +55,8 @@ export function getFieldcallConfig(): FieldcallConfig | null {
   if (!keyOk) reject("FIELDCALL_API_KEY", "not a valid API key");
 
   const since = (process.env.FIELDCALL_IMPORT_SINCE ?? "").trim();
-  const sinceOk =
-    realDate(since) || reject("FIELDCALL_IMPORT_SINCE", "not a YYYY-MM-DD date") !== null;
+  const sinceOk = realDate(since);
+  if (!sinceOk) reject("FIELDCALL_IMPORT_SINCE", "not a YYYY-MM-DD date");
 
   const inspectorRaw = (process.env.FIELDCALL_DEFAULT_INSPECTOR_ID ?? "").trim();
   let defaultInspectorId: string | null = null;
