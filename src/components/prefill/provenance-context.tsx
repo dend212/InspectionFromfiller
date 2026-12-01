@@ -57,6 +57,7 @@ export const NOOP_PROVENANCE: ProvenanceContextValue = {
 
 const ProvenanceContext = React.createContext<ProvenanceContextValue>(NOOP_PROVENANCE);
 
+const TANK_BASIS_KEY_RE = /^(septicTank\.tanks\.\d+)\.capacityBasis$/;
 const TANK_CAPACITY_KEY_RE = /^(septicTank\.tanks\.\d+)\.tankCapacity$/;
 
 export const PROVENANCE_SAVE_DEBOUNCE_MS = 1000;
@@ -219,7 +220,9 @@ export function ProvenanceProvider({
         form.getValues(basisKey as FieldPath<InspectionFormData>) === "not_determined";
       const basisChip = basisKey ? provenanceRef.current[basisKey] : undefined;
       const basisValue =
-        basisChip?.state === "suggested" && basisChip.kind === "fill" && typeof basisChip.value === "string"
+        basisChip?.state === "suggested" &&
+        basisChip.kind === "fill" &&
+        typeof basisChip.value === "string"
           ? basisChip.value
           : current.source === "permit"
             ? "permit_document"
@@ -234,12 +237,25 @@ export function ProvenanceProvider({
           shouldValidate: true,
         });
       }
+      // A basis accepted on its own (anything but "not determined") also drops the "not determined"
+      // reason, which the PDF prints regardless of the basis
+      const basisTank = TANK_BASIS_KEY_RE.exec(key)?.[1];
+      const reasonOfBasis = basisTank ? `${basisTank}.capacityNotDeterminedReason` : undefined;
+      const clearsReason =
+        !!reasonOfBasis && typeof current.value === "string" && current.value !== "not_determined";
+      if (clearsReason && reasonOfBasis) {
+        form.setValue(reasonOfBasis as FieldPath<InspectionFormData>, "" as never, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
       update((prev) => {
         const latest = prev[key];
         if (!latest) return prev;
         const at = new Date().toISOString();
         const { prior: _prior, ...rest } = latest;
         const next: FieldProvenance = { ...prev, [key]: { ...rest, state: "prefilled", at } };
+        if (clearsReason && reasonOfBasis) delete next[reasonOfBasis];
         if (switchBasis && basisKey && reasonKey) {
           const { prior: _basisPrior, ...basisRest } = prev[basisKey] ?? latest;
           next[basisKey] =

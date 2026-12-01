@@ -50,13 +50,20 @@ function userEntryOf(existing: ProvenanceEntry | undefined): UserEntry | undefin
 const TANK_CAPACITY_RE = /^(septicTank\.tanks\.\d+)\.tankCapacity$/;
 
 /**
- * True when the tech answered "can't tell" for this tank's size on site: the capacity basis holds an
- * on-site `not_determined` answer (prefilled or verified). A capacity proposed later (a permit) must then
- * wait as a chip, otherwise the form would print a size next to "Not determined".
+ * True when this tank's size must wait as a chip because its basis is "Not determined":
+ *  - the form's current basis value for the tank is "not_determined", whatever its provenance (the
+ *    on-site entry may be edited away and back, or someone chose "Not determined" by hand), or
+ *  - the basis holds an on-site FieldCall `not_determined` answer (prefilled or verified).
+ * A capacity proposed later (a permit) would otherwise print a size next to "Not determined".
  */
-function onsiteSizeNotDetermined(fieldPath: string, provenance: FieldProvenance): boolean {
+function sizeNotDetermined(
+  fieldPath: string,
+  provenance: FieldProvenance,
+  formData: InspectionFormData,
+): boolean {
   const m = TANK_CAPACITY_RE.exec(fieldPath);
   if (!m) return false;
+  if (getPath(formData, `${m[1]}.capacityBasis`) === "not_determined") return true;
   const basis = userEntryOf(provenance[`${m[1]}.capacityBasis`]);
   return (
     !!basis &&
@@ -64,6 +71,16 @@ function onsiteSizeNotDetermined(fieldPath: string, provenance: FieldProvenance)
     basis.value === "not_determined" &&
     (basis.state === "prefilled" || basis.state === "verified")
   );
+}
+
+/** The tech's own "couldn't tell on site" text on this slot (alone, on a fill, or on a parked entry) */
+function techWarningOf(existing: ProvenanceEntry | undefined): string | undefined {
+  if (!existing) return undefined;
+  if (isOnsiteWarningEntry(existing)) return existing.explanation;
+  if (isTechWarningText(existing.warning)) return existing.warning;
+  if (existing.prior && isTechWarningText(existing.prior.warning)) return existing.prior.warning;
+  if (existing.prior && isOnsiteWarningEntry(existing.prior)) return existing.prior.explanation;
+  return undefined;
 }
 
 /** Loose equality for form values: trimmed strings, element-wise arrays, strict otherwise */
@@ -117,16 +134,20 @@ export function mergeProposals(
     const fieldPath = normalizeFieldPath(proposal.fieldPath);
     const existing = next[fieldPath];
     const current = getPath(formData, fieldPath);
+    const userEntry = userEntryOf(existing);
+    const techWarning = techWarningOf(existing);
     const base: Omit<ProvenanceEntry, "state" | "value"> = {
       ...proposal.provenance,
       kind: proposal.kind,
       runId: opts.runId,
       at: now,
-      // The tech's "could not tell on site" text is not lost when a later run fills the field
-      ...(isOnsiteWarningEntry(existing) ? { warning: existing?.explanation } : {}),
+      // The tech's "could not tell on site" text is not lost when a later run fills or suggests
+      ...(techWarning !== undefined ? { warning: techWarning } : {}),
     };
+    // A chip over the tech's warning-only entry parks it, so dismissing the chip brings it back
+    const parked = userEntry && isOnsiteWarningEntry(userEntry) ? { prior: userEntry } : {};
     const suggest = (): void => {
-      next[fieldPath] = { ...base, state: "suggested", value: proposal.value };
+      next[fieldPath] = { ...base, state: "suggested", value: proposal.value, ...parked };
     };
     const fill = (): void => {
       next[fieldPath] = { ...base, state: "prefilled", value: proposal.value };
@@ -135,7 +156,6 @@ export function mergeProposals(
       }
     };
 
-    const userEntry = userEntryOf(existing);
     if (userEntry?.state === "verified") {
       continue;
     }
@@ -149,7 +169,7 @@ export function mergeProposals(
       continue;
     }
     // "Can't tell the size" on site: a permit's size waits for the office as a chip
-    if (onsiteSizeNotDetermined(fieldPath, next)) {
+    if (sizeNotDetermined(fieldPath, next, formData)) {
       if (!valuesEqual(current, proposal.value)) suggest();
       continue;
     }

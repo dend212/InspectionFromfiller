@@ -8,6 +8,7 @@ import {
   ProvenanceProvider,
   useProvenance,
 } from "@/components/prefill/provenance-context";
+import { mapFormDataToFields } from "@/lib/pdf/field-mapping";
 import type { FieldProvenance, ProvenanceEntry } from "@/lib/prefill/types";
 import { createEmptyTank, getDefaultFormValues } from "@/lib/validators/inspection";
 import type { InspectionFormData } from "@/types/inspection";
@@ -894,6 +895,123 @@ describe("accepting a permit size over an on-site 'can't tell' (review item 4)",
     });
     act(() => result.current.acceptSuggestion(CAP));
     expect(formRef.current?.getValues("septicTank.tanks.0.capacityBasis")).toBe("estimate");
+  });
+});
+
+describe("the saved size, basis and reason always agree after an accept (fix round 3, item 4b)", () => {
+  const CAP = "septicTank.tanks.0.tankCapacity";
+  const BASIS = "septicTank.tanks.0.capacityBasis";
+  const REASON = "septicTank.tanks.0.capacityNotDeterminedReason";
+  const chip = (value: string) =>
+    entry({ source: "permit", state: "suggested", value, confidence: 1 });
+  const onsiteReason = entry({
+    source: "fieldcall",
+    value: "Could not be determined on site",
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+  });
+  const undetermined = {
+    ...createEmptyTank(),
+    tankCapacity: "",
+    capacityBasis: "not_determined",
+    capacityNotDeterminedReason: "Could not be determined on site",
+  };
+  const pdfOf = (formRef: FormRef) => {
+    const data = formRef.current?.getValues() as InspectionFormData;
+    return mapFormDataToFields(data);
+  };
+  const setup = (initial: FieldProvenance, path: string) => {
+    const formRef: FormRef = { current: null };
+    const hook = renderHook(() => useProvenance(path), {
+      wrapper: makeWrapper({ formRef, tanks: [undetermined], initial }),
+    });
+    return { formRef, ...hook };
+  };
+
+  it("accepting only the basis chip clears the reason the PDF prints", () => {
+    const { formRef, result } = setup(
+      { [BASIS]: chip("permit_document"), [REASON]: onsiteReason },
+      BASIS,
+    );
+    act(() => result.current.acceptSuggestion(BASIS));
+    expect(formRef.current?.getValues(REASON)).toBe("");
+    const pdf = pdfOf(formRef);
+    expect(pdf.textFields.capacityNotDeterminedReason).toBe("");
+    expect(pdf.checkboxFields.capacityBasisPermit).toBe(true);
+    expect(pdf.checkboxFields.capacityBasisNotDetermined).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(PROVENANCE_SAVE_DEBOUNCE_MS);
+    });
+    const saved = lastPatchBody().fieldProvenance;
+    expect(saved[BASIS]).toMatchObject({ state: "prefilled", value: "permit_document" });
+    expect(saved).not.toHaveProperty(REASON);
+  });
+
+  it("accepting the capacity chip after the on-site basis was edited away and back: size, basis and reason agree in the PDF", () => {
+    const edited = entry({
+      source: "fieldcall",
+      state: "edited",
+      value: "not_determined",
+      recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+    });
+    const { formRef, result } = setup(
+      { [CAP]: chip("1000"), [BASIS]: edited, [REASON]: onsiteReason },
+      CAP,
+    );
+    act(() => result.current.acceptSuggestion(CAP));
+    const pdf = pdfOf(formRef);
+    expect(pdf.textFields.tankCapacity).toBe("1000");
+    expect(pdf.textFields.capacityNotDeterminedReason).toBe("");
+    expect(pdf.checkboxFields.capacityBasisNotDetermined).toBe(false);
+    expect(pdf.checkboxFields.capacityBasisPermit).toBe(true);
+  });
+
+  it("a hand-chosen 'Not determined' (no provenance for it) is handled the same way", () => {
+    const { formRef, result } = setup({ [CAP]: chip("1000") }, CAP);
+    act(() => result.current.acceptSuggestion(CAP));
+    const pdf = pdfOf(formRef);
+    expect(pdf.textFields.tankCapacity).toBe("1000");
+    expect(pdf.textFields.capacityNotDeterminedReason).toBe("");
+    expect(pdf.checkboxFields.capacityBasisNotDetermined).toBe(false);
+  });
+
+  it("accepting a basis chip on a tank whose reason is empty changes nothing else", () => {
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(BASIS), {
+      wrapper: makeWrapper({
+        formRef,
+        tanks: [{ ...createEmptyTank(), capacityBasis: "estimate" }],
+        initial: { [BASIS]: chip("permit_document") },
+      }),
+    });
+    act(() => result.current.acceptSuggestion(BASIS));
+    expect(formRef.current?.getValues(BASIS)).toBe("permit_document");
+    expect(formRef.current?.getValues(REASON)).toBe("");
+  });
+});
+
+describe("dismissing a chip that parked the tech's warning (fix round 3, item 5b)", () => {
+  const PATH_ = "facilityInfo.waterSource";
+  const warnOnly = entry({
+    source: "fieldcall",
+    state: "suggested",
+    kind: "warning",
+    value: "",
+    explanation: "Tech couldn't tell the water source on site",
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+  });
+  it("brings the warning-only entry back instead of deleting everything", () => {
+    const formRef: FormRef = { current: null };
+    const chip = {
+      ...entry({ source: "permit", state: "suggested", value: "municipal", confidence: 0.5 }),
+      warning: warnOnly.explanation,
+      prior: warnOnly,
+    };
+    const { result } = renderHook(() => useProvenance(PATH_), {
+      wrapper: makeWrapper({ formRef, initial: { [PATH_]: chip } }),
+    });
+    act(() => result.current.dismissSuggestion(PATH_));
+    expect(result.current.get(PATH_)).toEqual(warnOnly);
   });
 });
 

@@ -1071,14 +1071,50 @@ describe("on-site 'can't tell the tank size' followed by a permit (review item 4
     expect(provenance[CAP].state).toBe("prefilled");
   });
 
-  it("a non-FieldCall 'not determined' basis does not hold the capacity (only the on-site answer does)", () => {
-    const { fills } = mergeProposals(
-      undeterminedForm(),
-      { [BASIS]: basisEntry({ source: "scan", recordId: undefined }) },
-      [proposal(CAP, "1000", 1)],
-      OPTS,
-    );
-    expect(fills).toEqual([{ fieldPath: CAP, value: "1000" }]);
+  describe("whatever the provenance, a form basis of 'not determined' holds the capacity (fix round 3, item 4a)", () => {
+    const held = (initial: Parameters<typeof mergeProposals>[1]) => {
+      const { fills, provenance } = mergeProposals(
+        undeterminedForm(),
+        initial,
+        [proposal(CAP, "1000", 1)],
+        OPTS,
+      );
+      expect(fills).toEqual([]);
+      expect(provenance[CAP]).toMatchObject({ state: "suggested", value: "1000" });
+    };
+    it("the on-site entry was edited away and back (state edited)", () => {
+      held({ [BASIS]: basisEntry({ state: "edited" }) });
+    });
+    it("someone chose 'Not determined' by hand: no provenance entry at all", () => {
+      held({});
+    });
+    it("a basis from another source (a scan)", () => {
+      held({ [BASIS]: basisEntry({ source: "scan", recordId: undefined }) });
+    });
+    it("a basis entry that says something else but the form says 'not determined'", () => {
+      held({ [BASIS]: basisEntry({ state: "edited", value: "estimate" }) });
+    });
+    it("an already identical capacity is left alone, not turned into a chip", () => {
+      const f = form((d) => {
+        d.septicTank.tanks = [
+          {
+            tankCapacity: "1000",
+            capacityBasis: "not_determined",
+          } as InspectionFormData["septicTank"]["tanks"][0],
+        ];
+      });
+      const { provenance } = mergeProposals(f, {}, [proposal(CAP, "1000", 1)], OPTS);
+      expect(provenance[CAP]).toBeUndefined();
+    });
+    it("a basis that is not 'not determined' in the form still lets the capacity fill", () => {
+      const f = form((d) => {
+        d.septicTank.tanks = [
+          { tankCapacity: "", capacityBasis: "" } as InspectionFormData["septicTank"]["tanks"][0],
+        ];
+      });
+      const { fills } = mergeProposals(f, {}, [proposal(CAP, "1000", 1)], OPTS);
+      expect(fills).toEqual([{ fieldPath: CAP, value: "1000" }]);
+    });
   });
 
   it("other tanks are not held back by tank 0's answer", () => {
@@ -1245,5 +1281,138 @@ describe("on-site baffle arrays (review item 11)", () => {
     );
     expect(fills).toEqual([]);
     expect(provenance[PATH_]).toEqual(onsite);
+  });
+});
+
+describe("the tech's 'couldn't' warning is never lost (fix round 3, item 5)", () => {
+  const PATH_ = "facilityInfo.waterSource";
+  const text = "Tech couldn't tell the water source on site";
+  const warnOnly = (): ProvenanceEntry => ({
+    source: "fieldcall",
+    state: "suggested",
+    kind: "warning",
+    value: "",
+    confidence: 1,
+    explanation: text,
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+    at: NOW,
+  });
+  const withValue = (v: string) =>
+    form((d) => {
+      d.facilityInfo.waterSource = v;
+    });
+
+  describe("(a) a second run with higher confidence", () => {
+    it.each([
+      ["the same value", "municipal"],
+      ["a different value", "private_company"],
+    ])("over a fill that carries the warning: %s keeps it", (_n, second) => {
+      const first = mergeProposals(
+        form(),
+        { [PATH_]: warnOnly() },
+        [proposal(PATH_, "municipal", 0.85)],
+        OPTS,
+      );
+      expect(first.provenance[PATH_].warning).toBe(text);
+      const again = mergeProposals(
+        withValue("municipal"),
+        first.provenance,
+        [proposal(PATH_, second, 1)],
+        { runId: "run-2", now: NOW },
+      );
+      expect(again.provenance[PATH_].warning).toBe(text);
+    });
+    it("over a chip that carries the warning, the replaced chip keeps it", () => {
+      const first = mergeProposals(
+        form(),
+        { [PATH_]: warnOnly() },
+        [proposal(PATH_, "municipal", 0.5)],
+        OPTS,
+      );
+      const again = mergeProposals(form(), first.provenance, [proposal(PATH_, "municipal", 0.6)], {
+        runId: "run-2",
+        now: NOW,
+      });
+      expect(again.provenance[PATH_]).toMatchObject({ state: "suggested", warning: text });
+    });
+    it("over an edited entry (parked as prior), the new chip keeps it", () => {
+      const edited: ProvenanceEntry = {
+        ...entry({ source: "permit", state: "edited", value: "municipal" }),
+        warning: text,
+      };
+      const { provenance } = mergeProposals(
+        withValue("municipal"),
+        { [PATH_]: edited },
+        [proposal(PATH_, "private_company", 1)],
+        OPTS,
+      );
+      expect(provenance[PATH_]).toMatchObject({ state: "suggested", warning: text });
+    });
+    it("accept then re-run: the accepted value keeps the warning through a better run", () => {
+      const chip = mergeProposals(
+        form(),
+        { [PATH_]: warnOnly() },
+        [proposal(PATH_, "municipal", 0.5)],
+        OPTS,
+      ).provenance;
+      // what accepting the chip stores: the chip as "prefilled" without its prior
+      const { prior: _prior, ...rest } = chip[PATH_];
+      const accepted = { [PATH_]: { ...rest, state: "prefilled" as const } };
+      const again = mergeProposals(
+        withValue("municipal"),
+        accepted,
+        [proposal(PATH_, "municipal", 1)],
+        {
+          runId: "run-2",
+          now: NOW,
+        },
+      );
+      expect(again.provenance[PATH_]).toMatchObject({ state: "prefilled", warning: text });
+    });
+    it("a stale NON-tech warning is still dropped when the new run no longer raises it", () => {
+      const stale: ProvenanceEntry = {
+        ...entry({ source: "permit", value: "municipal", confidence: 0.85 }),
+        warning: "Check the listing",
+      };
+      const { provenance } = mergeProposals(
+        withValue("municipal"),
+        { [PATH_]: stale },
+        [proposal(PATH_, "municipal", 0.85)],
+        OPTS,
+      );
+      expect(provenance[PATH_].warning).toBeUndefined();
+    });
+  });
+
+  describe("(b) a low-confidence first run, then the chip is dismissed", () => {
+    it("the warning-only entry is parked as prior, so a dismiss can restore it", () => {
+      const { fills, provenance } = mergeProposals(
+        form(),
+        { [PATH_]: warnOnly() },
+        [proposal(PATH_, "municipal", 0.5)],
+        OPTS,
+      );
+      expect(fills).toEqual([]);
+      expect(provenance[PATH_]).toMatchObject({ state: "suggested", warning: text });
+      expect(provenance[PATH_].prior).toEqual(warnOnly());
+    });
+    it("a second low-confidence run does not nest the parked entry", () => {
+      const first = mergeProposals(
+        form(),
+        { [PATH_]: warnOnly() },
+        [proposal(PATH_, "municipal", 0.5)],
+        OPTS,
+      );
+      const again = mergeProposals(form(), first.provenance, [proposal(PATH_, "municipal", 0.55)], {
+        runId: "run-2",
+        now: NOW,
+      });
+      expect(again.provenance[PATH_].prior).toEqual(warnOnly());
+      expect(again.provenance[PATH_].prior).not.toHaveProperty("prior");
+    });
+    it("a chip over no warning at all parks nothing", () => {
+      const { provenance } = mergeProposals(form(), {}, [proposal(PATH_, "municipal", 0.5)], OPTS);
+      expect(provenance[PATH_].prior).toBeUndefined();
+    });
   });
 });
