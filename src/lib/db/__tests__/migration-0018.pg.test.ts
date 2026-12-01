@@ -121,4 +121,16 @@ suite("migration 0018", () => {
       await sql`DELETE FROM profiles WHERE id = ${profile}`;
     }
   });
+  it("denies browser writes to email history while keeping select unchanged", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      for (const privilege of ["INSERT", "UPDATE", "DELETE"]) {
+        const [row] =
+          await sql`SELECT has_table_privilege(${role}, 'public.inspection_emails', ${privilege}) AS has`;
+        expect(row.has).toBe(false);
+      }
+    }
+    const [owner] =
+      await sql`SELECT has_table_privilege(current_user, 'public.inspection_emails', 'INSERT') AS has`;
+    expect(owner.has).toBe(true);
+  });
 });

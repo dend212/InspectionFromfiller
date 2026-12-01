@@ -15,6 +15,7 @@ DO $$ BEGIN
       CHECK (fcp_report_sync_error IS NULL OR length(fcp_report_sync_error) <= 400);
   END IF;
 END $$;
+REVOKE INSERT, UPDATE, DELETE ON public.inspection_emails FROM anon, authenticated;
 DROP POLICY IF EXISTS "inspection-media: authenticated select" ON storage.objects;
 CREATE POLICY "inspection-media: authenticated select" ON storage.objects FOR SELECT TO authenticated
   USING (bucket_id = 'inspection-media' AND name NOT LIKE 'reports/%'

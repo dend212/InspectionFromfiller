@@ -62,6 +62,8 @@ try {
   if (cons.length !== 2) { console.error("FAIL: constraints missing"); process.exitCode = 2; }
   const privs = await client`SELECT r.role, p.priv, has_table_privilege(r.role, 'public.inspections', p.priv) AS has FROM (VALUES ('anon'), ('authenticated')) r(role) CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) p(priv)`;
   if (privs.some((r) => r.has !== (r.priv === "SELECT"))) { console.error("FAIL: browser privileges incorrect"); process.exitCode = 5; }
+  const emailPrivs = await client`SELECT r.role, p.priv, has_table_privilege(r.role, 'public.inspection_emails', p.priv) AS has FROM (VALUES ('anon'), ('authenticated')) r(role) CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE')) p(priv)`;
+  if (emailPrivs.some((r) => r.has)) { console.error("FAIL: email history browser write privileges remain"); process.exitCode = 5; }
   const pol = await client`SELECT qual FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'inspection-media: authenticated select'`;
   if (pol.length !== 1 || !pol[0].qual?.includes('reports/%') || !pol[0].qual?.includes('user_role')) { console.error("FAIL: storage policy incorrect"); process.exitCode = 5; }
   if (!process.exitCode) console.log("Verification passed: columns, constraints, browser privileges and storage policy");
