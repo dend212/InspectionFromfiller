@@ -130,7 +130,7 @@ function makeInspection(overrides: Partial<Parameters<typeof ReviewEditor>[0]["i
     facilityName: "Smith Residence",
     facilityAddress: "123 Main St",
     customerEmail: null,
-    isFromWorkiz: false,
+    importSource: null,
     ...overrides,
   };
 }

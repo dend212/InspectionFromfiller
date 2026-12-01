@@ -717,7 +717,7 @@ export function StepFacilityInfo({ inspectionId, readOnly = false }: StepFacilit
                         placeholder="Tech performing inspection"
                       />
                     </FormControl>
-                    <FormDescription>Will be auto-filled from Workiz</FormDescription>
+                    <FormDescription>Filled from FieldCall when the job is imported</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

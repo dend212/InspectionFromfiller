@@ -49,6 +49,28 @@ describe("SendEmailDialog", () => {
       expect(screen.getByLabelText("Recipient Email")).toHaveValue("customer@example.com");
     });
 
+    it("tells where the email came from: FieldCall job number", () => {
+      render(<SendEmailDialog {...defaultProps} importSource="fieldcall" fcpJobNumber="J260176" />);
+      expect(screen.getByText("Pre-filled from FieldCall job J260176")).toBeInTheDocument();
+    });
+
+    it("FieldCall without a job number still says FieldCall", () => {
+      render(<SendEmailDialog {...defaultProps} importSource="fieldcall" fcpJobNumber={null} />);
+      expect(screen.getByText("Pre-filled from FieldCall")).toBeInTheDocument();
+    });
+
+    it("keeps the Workiz wording for Workiz imports", () => {
+      render(<SendEmailDialog {...defaultProps} importSource="workiz" />);
+      expect(screen.getByText("Pre-filled from Workiz job")).toBeInTheDocument();
+    });
+
+    it("says nothing for a hand-made inspection or when there is no email", () => {
+      const { rerender } = render(<SendEmailDialog {...defaultProps} importSource={null} />);
+      expect(screen.queryByText(/Pre-filled from/)).toBeNull();
+      rerender(<SendEmailDialog {...defaultProps} importSource="fieldcall" customerEmail={null} />);
+      expect(screen.queryByText(/Pre-filled from/)).toBeNull();
+    });
+
     it("renders subject field with address", () => {
       render(<SendEmailDialog {...defaultProps} />);
       expect(screen.getByLabelText("Subject")).toHaveValue(

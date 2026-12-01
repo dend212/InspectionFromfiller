@@ -4,6 +4,7 @@ import { ArrowUpDown, Check, Download, Eye, Trash2, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ImportSourceBadge } from "@/components/dashboard/import-source-badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +26,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getStatusConfig, WORKIZ_BADGE_CLASS } from "@/lib/constants/status";
+import { getStatusConfig } from "@/lib/constants/status";
+import type { ImportSource } from "@/lib/fieldcall/import-source";
 
 export interface InspectionRow {
   id: string;
@@ -37,7 +39,7 @@ export interface InspectionRow {
   completedAt: string | null;
   finalizedPdfPath: string | null;
   emailSentCount: number;
-  isFromWorkiz: boolean;
+  importSource: ImportSource | null;
   reviewNotes: string | null;
 }
 
@@ -336,11 +338,7 @@ export function InspectionsTable({
               <TableCell>
                 <div className="flex items-center gap-1.5">
                   <StatusBadge status={inspection.status} hasReviewNotes={!!inspection.reviewNotes} />
-                  {inspection.isFromWorkiz && (
-                    <Badge className={`${WORKIZ_BADGE_CLASS} text-[10px] px-1.5 py-0`}>
-                      Workiz
-                    </Badge>
-                  )}
+                  <ImportSourceBadge source={inspection.importSource} />
                 </div>
               </TableCell>
               <TableCell>{inspection.inspectorName}</TableCell>

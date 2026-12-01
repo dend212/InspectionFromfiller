@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { ImportSource } from "@/lib/fieldcall/import-source";
 
 interface EmailHistoryEntry {
   id: string;
@@ -28,7 +29,8 @@ interface SendEmailDialogProps {
   inspectionId: string;
   facilityAddress: string | null;
   customerEmail: string | null;
-  isFromWorkiz?: boolean;
+  importSource?: ImportSource | null;
+  fcpJobNumber?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summaryUrl?: string | null;
@@ -38,7 +40,8 @@ export function SendEmailDialog({
   inspectionId,
   facilityAddress,
   customerEmail,
-  isFromWorkiz,
+  importSource,
+  fcpJobNumber,
   open,
   onOpenChange,
   summaryUrl,
@@ -156,9 +159,11 @@ SewerTime Septic`;
               onChange={(e) => setRecipientEmail(e.target.value)}
               placeholder="customer@example.com"
             />
-            {isFromWorkiz && customerEmail && (
+            {importSource && customerEmail && (
               <p className="text-xs text-amber-600">
-                Pre-filled from Workiz job
+                {importSource === "fieldcall"
+                  ? `Pre-filled from FieldCall${fcpJobNumber ? ` job ${fcpJobNumber}` : ""}`
+                  : "Pre-filled from Workiz job"}
               </p>
             )}
           </div>

@@ -44,7 +44,7 @@ function makeInspection(overrides: Partial<InspectionRow> = {}): InspectionRow {
     completedAt: null,
     finalizedPdfPath: null,
     emailSentCount: 0,
-    isFromWorkiz: false,
+    importSource: null,
     reviewNotes: null,
     ...overrides,
   };
@@ -164,14 +164,34 @@ describe("InspectionsTable", () => {
       expect(sentElements.length).toBeGreaterThanOrEqual(2);
     });
 
-    it("renders Workiz badge when isFromWorkiz=true", () => {
+    it("renders the Workiz badge when importSource is workiz", () => {
       render(
         <InspectionsTable
           {...defaultProps}
-          inspections={[makeInspection({ isFromWorkiz: true })]}
+          inspections={[makeInspection({ importSource: "workiz" })]}
         />,
       );
       expect(screen.getByText("Workiz")).toBeInTheDocument();
+      expect(screen.queryByText("FieldCall")).toBeNull();
+    });
+
+    it("renders a teal FieldCall badge when importSource is fieldcall", () => {
+      render(
+        <InspectionsTable
+          {...defaultProps}
+          inspections={[makeInspection({ importSource: "fieldcall" })]}
+        />,
+      );
+      const badge = screen.getByText("FieldCall");
+      expect(badge.className).toMatch(/bg-teal-600/);
+      expect(badge.className).toMatch(/text-white/);
+      expect(screen.queryByText("Workiz")).toBeNull();
+    });
+
+    it("renders no import badge for a hand-made inspection", () => {
+      render(<InspectionsTable {...defaultProps} inspections={[makeInspection()]} />);
+      expect(screen.queryByText("FieldCall")).toBeNull();
+      expect(screen.queryByText("Workiz")).toBeNull();
     });
   });
 

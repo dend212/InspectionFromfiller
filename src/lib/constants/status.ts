@@ -27,6 +27,7 @@ export const STATUS_CONFIG = {
 } as const;
 
 export const WORKIZ_BADGE_CLASS = "bg-status-warning text-status-warning-foreground";
+export const FIELDCALL_BADGE_CLASS = "bg-teal-600 text-white";
 
 export type InspectionStatus = keyof typeof STATUS_CONFIG;
 

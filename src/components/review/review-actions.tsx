@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getStatusConfig } from "@/lib/constants/status";
+import type { ImportSource } from "@/lib/fieldcall/import-source";
 import type { InspectionFormData } from "@/types/inspection";
 import { FinalizeDialog } from "./finalize-dialog";
 import { ReturnDialog } from "./return-dialog";
@@ -38,7 +39,8 @@ interface ReviewActionsProps {
   status: string;
   facilityAddress?: string | null;
   customerEmail?: string | null;
-  isFromWorkiz?: boolean;
+  importSource?: ImportSource | null;
+  fcpJobNumber?: string | null;
   selectedMediaIds?: string[];
   onStatusChange: (newStatus: string) => void;
   /** Flush pending autosave before a transition; resolves false when the save failed. Defaults to a no-op. */
@@ -57,7 +59,8 @@ export function ReviewActions({
   status,
   facilityAddress,
   customerEmail,
-  isFromWorkiz,
+  importSource,
+  fcpJobNumber,
   selectedMediaIds,
   onStatusChange,
   flush = noopFlush,
@@ -271,7 +274,8 @@ export function ReviewActions({
             inspectionId={inspectionId}
             facilityAddress={facilityAddress ?? null}
             customerEmail={customerEmail ?? null}
-            isFromWorkiz={isFromWorkiz}
+            importSource={importSource}
+            fcpJobNumber={fcpJobNumber}
             open={sendEmailDialogOpen}
             onOpenChange={setSendEmailDialogOpen}
           />
@@ -312,7 +316,8 @@ export function ReviewActions({
             inspectionId={inspectionId}
             facilityAddress={facilityAddress ?? null}
             customerEmail={customerEmail ?? null}
-            isFromWorkiz={isFromWorkiz}
+            importSource={importSource}
+            fcpJobNumber={fcpJobNumber}
             open={summaryEmailDialogOpen}
             onOpenChange={setSummaryEmailDialogOpen}
             summaryUrl={summaryUrl}

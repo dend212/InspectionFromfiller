@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/form";
 import { useAutoSave } from "@/hooks/use-auto-save";
 import { STEP_LABELS } from "@/lib/constants/inspection";
+import type { ImportSource } from "@/lib/fieldcall/import-source";
 import { normalizeIncludeAlternativePages } from "@/lib/inspection-form";
 import type { FieldProvenance } from "@/lib/prefill/types";
 import { getDefaultFormValues, inspectionFormSchema } from "@/lib/validators/inspection";
@@ -38,7 +39,8 @@ export interface ReviewEditorProps {
     facilityName: string | null;
     facilityAddress: string | null;
     customerEmail: string | null;
-    isFromWorkiz: boolean;
+    importSource: ImportSource | null;
+    fcpJobNumber?: string | null;
   };
   media: MediaRecord[];
 }
@@ -195,7 +197,8 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
           status={status}
           facilityAddress={inspection.facilityAddress}
           customerEmail={inspection.customerEmail}
-          isFromWorkiz={inspection.isFromWorkiz}
+          importSource={inspection.importSource}
+          fcpJobNumber={inspection.fcpJobNumber}
           selectedMediaIds={selectedMediaIdList}
           onStatusChange={setStatus}
           flush={flush}

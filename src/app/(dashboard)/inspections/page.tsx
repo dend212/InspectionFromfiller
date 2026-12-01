@@ -8,6 +8,7 @@ import { StatusTabs } from "@/components/dashboard/status-tabs";
 import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
 import { inspectionEmails, inspections, profiles } from "@/lib/db/schema";
+import { importSourceOf } from "@/lib/fieldcall/import-source";
 import { createClient } from "@/lib/supabase/server";
 import type { AppRole } from "@/types/roles";
 
@@ -115,6 +116,7 @@ export default async function InspectionsPage({
       finalizedPdfPath: inspections.finalizedPdfPath,
       inspectorName: profiles.fullName,
       workizJobId: inspections.workizJobId,
+      fcpJobId: inspections.fcpJobId,
       reviewNotes: inspections.reviewNotes,
     })
     .from(inspections)
@@ -198,7 +200,7 @@ export default async function InspectionsPage({
     completedAt: r.completedAt?.toISOString() ?? null,
     finalizedPdfPath: r.finalizedPdfPath,
     emailSentCount: emailCountMap[r.id] ?? 0,
-    isFromWorkiz: !!r.workizJobId,
+    importSource: importSourceOf(r),
     reviewNotes: r.reviewNotes,
   }));
 

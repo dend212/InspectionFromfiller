@@ -2,11 +2,13 @@ import { desc, eq } from "drizzle-orm";
 import { ClipboardCheck, Clock } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ImportSourceBadge, importSourceName } from "@/components/dashboard/import-source-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getStatusConfig, WORKIZ_BADGE_CLASS } from "@/lib/constants/status";
+import { getStatusConfig } from "@/lib/constants/status";
 import { db } from "@/lib/db";
 import { inspections, profiles } from "@/lib/db/schema";
+import { importSourceOf } from "@/lib/fieldcall/import-source";
 import { createClient } from "@/lib/supabase/server";
 import type { AppRole } from "@/types/roles";
 
@@ -68,6 +70,7 @@ export default async function ReviewQueuePage() {
       facilityZip: inspections.facilityZip,
       customerName: inspections.customerName,
       workizJobId: inspections.workizJobId,
+      fcpJobId: inspections.fcpJobId,
       submittedAt: inspections.submittedAt,
       inspectorId: inspections.inspectorId,
     })
@@ -86,6 +89,7 @@ export default async function ReviewQueuePage() {
       facilityZip: inspections.facilityZip,
       customerName: inspections.customerName,
       workizJobId: inspections.workizJobId,
+      fcpJobId: inspections.fcpJobId,
       completedAt: inspections.completedAt,
     })
     .from(inspections)
@@ -128,9 +132,9 @@ export default async function ReviewQueuePage() {
               inspection.facilityZip,
             ].filter(Boolean);
             const fullAddress = addressParts.join(", ");
-            const isWorkiz = !!inspection.workizJobId;
-            const showWorkizCustomer =
-              isWorkiz &&
+            const importSource = importSourceOf(inspection);
+            const showImportedCustomer =
+              importSource &&
               inspection.customerName &&
               inspection.customerName !== inspection.facilityName;
 
@@ -143,11 +147,7 @@ export default async function ReviewQueuePage() {
                         {inspection.facilityName || "Untitled Inspection"}
                       </CardTitle>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {isWorkiz && (
-                          <Badge className={`${WORKIZ_BADGE_CLASS} text-[10px] px-1.5 py-0`}>
-                            Workiz
-                          </Badge>
-                        )}
+                        <ImportSourceBadge source={importSource} />
                         <Badge className={reviewStatusConfig.className}>
                           {reviewStatusConfig.label}
                         </Badge>
@@ -159,9 +159,9 @@ export default async function ReviewQueuePage() {
                       {fullAddress && (
                         <span className="block text-sm">{fullAddress}</span>
                       )}
-                      {showWorkizCustomer && (
+                      {showImportedCustomer && (
                         <span className="block text-xs text-status-warning-foreground">
-                          Workiz customer: {inspection.customerName}
+                          {importSource ? importSourceName(importSource) : ""} customer: {inspection.customerName}
                         </span>
                       )}
                       <span className="flex items-center gap-1 text-xs">
@@ -190,9 +190,9 @@ export default async function ReviewQueuePage() {
                 inspection.facilityZip,
               ].filter(Boolean);
               const fullAddress = addressParts.join(", ");
-              const isWorkiz = !!inspection.workizJobId;
-              const showWorkizCustomer =
-                isWorkiz &&
+              const importSource = importSourceOf(inspection);
+              const showImportedCustomer =
+                importSource &&
                 inspection.customerName &&
                 inspection.customerName !== inspection.facilityName;
 
@@ -205,11 +205,7 @@ export default async function ReviewQueuePage() {
                           {inspection.facilityName || "Untitled Inspection"}
                         </CardTitle>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {isWorkiz && (
-                            <Badge className={`${WORKIZ_BADGE_CLASS} text-[10px] px-1.5 py-0`}>
-                              Workiz
-                            </Badge>
-                          )}
+                          <ImportSourceBadge source={importSource} />
                           <Badge className={completedStatusConfig.className}>
                             {completedStatusConfig.label}
                           </Badge>
@@ -221,9 +217,9 @@ export default async function ReviewQueuePage() {
                         {fullAddress && (
                           <span className="block text-sm">{fullAddress}</span>
                         )}
-                        {showWorkizCustomer && (
+                        {showImportedCustomer && (
                           <span className="block text-xs text-status-warning-foreground">
-                            Workiz customer: {inspection.customerName}
+                            {importSource ? importSourceName(importSource) : ""} customer: {inspection.customerName}
                           </span>
                         )}
                         <span className="block text-xs">
