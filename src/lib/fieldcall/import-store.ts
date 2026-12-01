@@ -8,6 +8,7 @@ import {
   type FieldcallPhotoRow,
   insertFieldcallPhotoRow as insertPhotoRow,
   listSourceRefs as listRefs,
+  sourceRefRowExists,
 } from "./photo-store";
 import type { PhotoCopyResult } from "./photos";
 
@@ -173,6 +174,8 @@ export async function replacePhotoIssues(
   inspectionId: string,
   results: readonly PhotoCopyResult[],
   now: string,
+  /** photo key -> its inspection_media.source_ref, so a late failure can be checked against the row */
+  sourceRefs?: ReadonlyMap<string, string>,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT id FROM inspections WHERE id = ${inspectionId} FOR UPDATE`);
@@ -182,7 +185,18 @@ export async function replacePhotoIssues(
       .where(eq(inspections.id, inspectionId))
       .limit(1);
     if (!row) return;
-    const next = applyPhotoResults(row.issues ?? [], results, now);
+    // Two copies of one draft can overlap (a retry during the import, a double click). If the other
+    // one already saved this photo, a failure here is not true any more: count it as "already there"
+    const settled: PhotoCopyResult[] = [];
+    for (const r of results) {
+      const ref = r.status === "failed" ? sourceRefs?.get(r.key) : undefined;
+      if (ref && (await sourceRefRowExists(tx, inspectionId, ref))) {
+        settled.push({ key: r.key, status: "already" });
+      } else {
+        settled.push(r);
+      }
+    }
+    const next = applyPhotoResults(row.issues ?? [], settled, now);
     await tx
       .update(inspections)
       .set({ fcpImportIssues: next })

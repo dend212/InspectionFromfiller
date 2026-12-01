@@ -15,7 +15,7 @@ import {
 } from "@/lib/fieldcall/import-store";
 import { chooseInspector, isOnJob } from "@/lib/fieldcall/inspector";
 import { countFilled, mapFieldcallJob, photoTargetsOf } from "@/lib/fieldcall/map-job";
-import { applyPhotoResults } from "@/lib/fieldcall/photo-issues";
+import { applyPhotoResults, sourceRefsOf } from "@/lib/fieldcall/photo-issues";
 import { retryFieldcallPhotos } from "@/lib/fieldcall/photo-retry";
 import {
   copyFieldcallPhotos,
@@ -306,7 +306,7 @@ export async function POST(request: Request) {
         }));
       }
       try {
-        await replacePhotoIssues(inspectionId, photoResults, now);
+        await replacePhotoIssues(inspectionId, photoResults, now, sourceRefsOf(targets));
       } catch (err) {
         logDbError("photo_issues", err, {}, SCOPE);
       }

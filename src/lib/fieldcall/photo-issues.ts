@@ -1,4 +1,5 @@
 import type { FieldcallImportIssue } from "@/types/fieldcall-import";
+import { onsiteRecordId } from "@/lib/prefill/sources";
 import type { PhotoCopyResult } from "./photos";
 
 export const MAX_IMPORT_ISSUES = 100;
@@ -50,4 +51,11 @@ export function applyPhotoResults(
     next.push({ kind: "photo", key: r.key, reason, at: now });
   }
   return next.slice(0, MAX_IMPORT_ISSUES);
+}
+
+/** photo key -> the inspection_media.source_ref its copy is stored under */
+export function sourceRefsOf(
+  targets: ReadonlyArray<{ key: string; itemId: string }>,
+): Map<string, string> {
+  return new Map(targets.map((t) => [t.key, onsiteRecordId(t.itemId)]));
 }

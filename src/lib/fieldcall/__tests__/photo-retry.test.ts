@@ -51,7 +51,14 @@ describe("retryFieldcallPhotos", () => {
       .toBuffer();
     const insertRow = vi.fn(async (_v: unknown) => "inserted" as const);
     const upload = vi.fn(async () => ({ error: null }));
-    const record = vi.fn(async (_id: string, _r: readonly unknown[], _now: string) => {});
+    const record = vi.fn(
+      async (
+        _id: string,
+        _r: readonly unknown[],
+        _now: string,
+        _refs?: ReadonlyMap<string, string>,
+      ) => {},
+    );
     const getPayload = vi.fn(async () => withPhotos());
     const deps: RetryDeps = {
       getPayload,
@@ -83,6 +90,11 @@ describe("retryFieldcallPhotos", () => {
     expect(insertRow).toHaveBeenCalledTimes(2);
     expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0][2]).toBe("2026-12-01T10:00:00.000Z");
+    // the photo key -> source_ref map lets the store ignore a late failure for a photo that is saved
+    expect([...(record.mock.calls[0][3] ?? [])].map(([, ref]) => ref)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^fcp-item:[0-9a-f-]{36}$/)]),
+    );
+    expect(record.mock.calls[0][3]?.size).toBe(2);
   });
 
   it("does not fetch or upload photos that already have a row", async () => {

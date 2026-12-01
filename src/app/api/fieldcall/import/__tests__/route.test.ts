@@ -474,7 +474,15 @@ describe("happy path", () => {
       ADEQ_KEYS.inletBaffle,
       ADEQ_KEYS.outletBaffle,
     ]);
-    expect(h.replaceIssues).toHaveBeenCalledWith("insp-new", copiedBoth, expect.any(String));
+    expect(h.replaceIssues).toHaveBeenCalledWith(
+      "insp-new",
+      copiedBoth,
+      expect.any(String),
+      new Map([
+        [ADEQ_KEYS.inletBaffle, `fcp-item:${ITEM_IDS[ADEQ_KEYS.inletBaffle]}`],
+        [ADEQ_KEYS.outletBaffle, `fcp-item:${ITEM_IDS[ADEQ_KEYS.outletBaffle]}`],
+      ]),
+    );
     expect(h.createRun).toHaveBeenCalledWith(
       expect.objectContaining({
         inspectionId: "insp-new",

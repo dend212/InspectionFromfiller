@@ -3,6 +3,7 @@ import type { FieldcallPhotoRetryResponse } from "@/types/fieldcall-import";
 import { getFieldcallPayload } from "./client";
 import { FieldcallError } from "./errors";
 import { replacePhotoIssues } from "./import-store";
+import { sourceRefsOf } from "./photo-issues";
 import { photoTargetsOf, techShortNamesOf } from "./map-job";
 import {
   copyFieldcallPhotos,
@@ -18,6 +19,7 @@ export interface RetryDeps {
     inspectionId: string,
     results: readonly PhotoCopyResult[],
     now: string,
+    sourceRefs?: ReadonlyMap<string, string>,
   ) => Promise<void>;
   now: () => Date;
 }
@@ -58,7 +60,7 @@ export async function retryFieldcallPhotos(
     },
     deps.copyDeps(refetchPhoto),
   );
-  await deps.recordIssues(inspection.id, results, deps.now().toISOString());
+  await deps.recordIssues(inspection.id, results, deps.now().toISOString(), sourceRefsOf(targets));
   return {
     copied: results.filter((r) => r.status === "copied").length,
     already: results.filter((r) => r.status === "already").length,
