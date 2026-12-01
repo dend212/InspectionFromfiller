@@ -267,4 +267,27 @@ describe("report sync", () => {
       vi.useRealTimers();
     }
   });
+  it("allows repeated sends and does not log private report fields", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const deps = setup();
+    deps.sign.mockResolvedValue("https://example.test/?token=private");
+    const input = {
+      inspectionId: id,
+      sentByName: "Private Name",
+      expectedCompletedAt: completedAt,
+      deadline: 100000,
+    };
+    try {
+      expect((await syncReportToFieldcall(input, deps))?.status).toBe("done");
+      expect((await syncReportToFieldcall(input, deps))?.status).toBe("done");
+      expect(deps.put).toHaveBeenCalledTimes(2);
+      const logs = JSON.stringify(spy.mock.calls);
+      expect(logs).not.toContain("token=");
+      expect(logs).not.toContain("Private Name");
+      expect(logs).not.toContain(createHash("sha256").update(bytes).digest("hex"));
+      expect(logs).not.toContain(".pdf");
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

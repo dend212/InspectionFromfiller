@@ -81,3 +81,19 @@ it("does not expose unrecognized provider codes", async () => {
   expect(JSON.stringify(spy.mock.calls)).not.toContain("<script>");
   spy.mockRestore();
 });
+
+it.each([
+  [401, "unauthorized", "auth_failed"],
+  [404, "not_found", "not_found"],
+  [409, "job_not_finished", "not_ready"],
+  [502, "pdf_fetch_failed", "unavailable"],
+] as const)("maps report PUT status %i without internal retries", async (status, code, expected) => {
+  vi.restoreAllMocks();
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(JSON.stringify({ error: code }), { status }));
+  const error = await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch((e) => e);
+  expect(error).toMatchObject({ code: expected, status });
+  expect(isRetryableFieldcallError(error)).toBe(status === 502);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
