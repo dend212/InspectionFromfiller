@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { formatFullAddress, parseStreetAddress, prefillAddressSchema } from "@/lib/prefill/input";
-import { fieldProvenanceSchema } from "@/lib/prefill/provenance-schema";
 import { secondaryKey } from "@/lib/prefill/secondary";
 import type { FieldProvenance, PrefillInput, ProvenanceEntry, ProvenanceValue } from "@/lib/prefill/types";
 import { getDefaultFormValues } from "@/lib/validators/inspection";
@@ -196,13 +195,4 @@ export function mapJobToImportPlan(
   };
 }
 
-/** Validates entry by entry; an entry that fails is dropped (the caller logs its path) */
-export function sanitizeProvenance(map: FieldProvenance): { map: FieldProvenance; dropped: string[] } {
-  const out: FieldProvenance = {};
-  const dropped: string[] = [];
-  for (const [path, entry] of Object.entries(map)) {
-    if (fieldProvenanceSchema.safeParse({ [path]: entry }).success) out[path] = entry;
-    else dropped.push(path);
-  }
-  return { map: out, dropped };
-}
+export { sanitizeProvenance } from "@/lib/prefill/sanitize-provenance";

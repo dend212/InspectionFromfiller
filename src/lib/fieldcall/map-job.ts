@@ -142,6 +142,43 @@ function shortName(full: string): string {
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
 }
 
+/** De-duplicated, whitespace-normalised tech names in the order FieldCall sent them */
+function distinctTechNames(techs: ReadonlyArray<{ name: string }>): string[] {
+  const names: string[] = [];
+  for (const tech of techs) {
+    const name = tech.name.replace(/\s+/g, " ").trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** "Mike R., Ana P." for photo captions (the same text the import writes) */
+export function techShortNamesOf(techs: ReadonlyArray<{ name: string }>): string {
+  return distinctTechNames(techs).map(shortName).filter(Boolean).join(", ");
+}
+
+/**
+ * The photos of a full payload that can be copied (status "ok"), in the order the mapper uses.
+ * Photos with another status are reported as issues by the mapper, not copied.
+ */
+export function photoTargetsOf(result: FieldcallPayloadResult): PhotoTarget[] {
+  if (result.kind !== "full") return [];
+  const answers = result.payload.onSite.answers;
+  const out: PhotoTarget[] = [];
+  for (const key of PHOTO_KEYS) {
+    const a = answers[key];
+    const photo = a?.photo ?? null;
+    if (!a || photo === null || photo.status !== "ok") continue;
+    out.push({
+      key,
+      itemId: a.itemId,
+      photo,
+      valueLabel: a.status === "answered" ? clip(a.valueLabel, LABEL_MAX) : null,
+    });
+  }
+  return out;
+}
+
 export function mapFieldcallJob(
   result: FieldcallPayloadResult,
   opts: { inspectorName: string; importerRole: ImporterRole; now: string },
@@ -563,11 +600,7 @@ export function mapFieldcallJob(
     fact("facilityInfo.dateOfInspection", base.job.inspectionDate, "date of the completed visit");
   }
 
-  const names: string[] = [];
-  for (const tech of base.techs) {
-    const name = tech.name.replace(/\s+/g, " ").trim();
-    if (name && !names.includes(name)) names.push(name);
-  }
+  const names = distinctTechNames(base.techs);
   if (names.length > 0) {
     let joined = "";
     for (const name of names) {

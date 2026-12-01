@@ -2,6 +2,7 @@
  * Wire types for the FieldCall import. Lives in src/types (not src/lib/fieldcall) so client
  * components can import it without touching server modules.
  */
+import type { InspectionMatchResult } from "@/types/inspection-matches";
 
 export type FieldcallIssueKind =
   | "missing_answer"
@@ -39,4 +40,97 @@ export interface FieldcallImportIssue {
   key?: string;
   reason?: string;
   at: string;
+}
+
+export type FieldcallImporterRole = "admin" | "office_staff" | "field_tech";
+
+export type FieldcallExisting =
+  | { canOpen: true; inspectionId: string; status: string }
+  | { canOpen: false };
+
+export interface FieldcallJobRow {
+  jobId: string;
+  jobNumber: string | null;
+  status: string;
+  inspectionDate: string | null;
+  street: string;
+  city: string;
+  techShortNames: string[];
+  onSite: {
+    checklist: "adeq_onsite" | "legacy" | "none";
+    requiredTotal: number;
+    requiredDone: number;
+    photos: number;
+    finishedWithOverride: boolean;
+  };
+  /** admin and office_staff only */
+  payment?: { status: "clear" | "owed" | "no_invoice"; balanceCents: number | null };
+  existing: FieldcallExisting | null;
+  possibleMatches?: InspectionMatchResult;
+  meIsOnJob: boolean;
+}
+
+export interface FieldcallJobsResponse {
+  jobs: FieldcallJobRow[];
+  fetchedAt: string;
+  role: FieldcallImporterRole;
+  truncated?: true;
+  matchCheckFailed?: true;
+  /** admin and office_staff only */
+  inspectors?: Array<{ id: string; fullName: string }>;
+  defaultInspectorId?: string;
+  /** admin only, and only when less than 30 days away */
+  keyExpiresAt?: string;
+}
+
+export type FieldcallRouteErrorCode =
+  | "fieldcall_not_configured"
+  | "fieldcall_auth_failed"
+  | "fieldcall_rate_limited"
+  | "fieldcall_unavailable"
+  | "fieldcall_bad_response"
+  | "fieldcall_contract_mismatch"
+  | "fieldcall_job_not_found"
+  | "not_importable"
+  | "invalid_request"
+  | "already_imported"
+  | "not_on_job"
+  | "inspector_required"
+  | "inspector_invalid"
+  | "rate_limited"
+  | "not_linked"
+  | "not_draft"
+  | "internal";
+
+export interface FieldcallErrorBody {
+  error: string;
+  code: FieldcallRouteErrorCode;
+  retryAfterSeconds?: number;
+}
+
+export interface FieldcallImportCreated {
+  inspectionId: string;
+  existing: false;
+  jobNumber: string | null;
+  filled: number;
+  photos: { copied: number; failed: number };
+  issues: number;
+  prefill:
+    | { status: "started"; runId: string }
+    | { status: "skipped"; reason: "address_unparseable" }
+    | { status: "failed" };
+}
+
+export interface FieldcallImportExisting {
+  inspectionId: string;
+  existing: true;
+  status: string;
+}
+
+export type FieldcallImportResponse = FieldcallImportCreated | FieldcallImportExisting;
+
+export interface FieldcallPhotoRetryResponse {
+  copied: number;
+  already: number;
+  failed: Array<{ key: string; reason: FieldcallPhotoReason }>;
 }
