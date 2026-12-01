@@ -7,7 +7,7 @@ const json = (body: unknown, extra: Record<string, string> = {}) =>
   req(JSON.stringify(body), { "Content-Type": "application/json", ...extra });
 const padded = (bytes: number) => {
   const base = JSON.stringify({ a: 1 });
-  return base.slice(0, -1) + " ".repeat(bytes - base.length) + "}";
+  return `${base.slice(0, -1)}${" ".repeat(bytes - base.length)}}`;
 };
 
 describe("readJsonBody", () => {
