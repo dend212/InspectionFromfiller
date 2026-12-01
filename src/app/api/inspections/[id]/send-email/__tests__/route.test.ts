@@ -693,3 +693,34 @@ it.each([
   expect(mockPending).toHaveBeenCalled();
   expect(mockAfter).toHaveBeenCalled();
 });
+
+describe.each([false, true])("failure matrix linked=%s", (linked) => {
+  describe.each([false, true])("summary=%s", (summary) => {
+    it.each(["rejected", "missing_id", "throws"])("records nothing for %s", async (failure) => {
+      mockDbSelect.mockResolvedValue([
+        { ...FINALIZED_INSPECTION, fcpJobId: linked ? "linked" : null },
+      ]);
+      if (failure === "throws") mockResendSend.mockRejectedValueOnce(new Error("private"));
+      else if (failure === "missing_id")
+        mockResendSend.mockResolvedValueOnce({ data: {}, error: null });
+      else
+        mockResendSend.mockResolvedValueOnce({
+          data: null,
+          error: { name: "validation_error", message: "private" },
+        });
+      const response = await POST(
+        makeRequest({
+          ...VALID_BODY,
+          confirmUnpaid: true,
+          ...(summary ? { summaryUrl: "https://example.test/summary" } : {}),
+        }),
+        makeParams(),
+      );
+      expect(response.status).toBe(failure === "throws" ? 500 : 502);
+      expect(mockDbInsert).not.toHaveBeenCalled();
+      expect(mockDbUpdate).not.toHaveBeenCalled();
+      expect(mockPending).not.toHaveBeenCalled();
+      expect(mockAfter).not.toHaveBeenCalled();
+    });
+  });
+});
