@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jobChecklistItems, jobs } from "@/lib/db/schema";
+import { safeFileExtension } from "@/lib/inspection-media-path";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkJobAccess } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -93,7 +94,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const defaultExt = mediaType === "video" ? "mp4" : "jpg";
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? defaultExt;
+  // Only a plain extension from the name is used; anything else (a slash, "..") falls back
+  const ext = safeFileExtension(fileName, defaultExt);
   const storagePath =
     bucket === "checklist_item"
       ? `jobs/${id}/items/${checklistItemId}/${crypto.randomUUID()}.${ext}`

@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jobChecklistItems, jobMedia, jobs } from "@/lib/db/schema";
+import { isJobMediaPath } from "@/lib/inspection-media-path";
 import { logJobActivity } from "@/lib/jobs/activity";
 import { checkJobAccess } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -57,6 +58,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { error: "bucket must be 'checklist_item' or 'general'" },
       { status: 400 },
     );
+  }
+
+  // Only a path the upload-url route handed out for THIS job (and checklist item) may be registered
+  if (!isJobMediaPath(id, storagePath, bucket, body.checklistItemId)) {
+    return NextResponse.json({ error: "storagePath is not valid for this job" }, { status: 400 });
   }
 
   let checklistItemId: string | null = null;
