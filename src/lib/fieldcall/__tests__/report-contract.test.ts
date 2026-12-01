@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REPORT_CONTRACT_SHA256 } from "../contract";
+import { FCP_ERROR_CODES } from "../errors";
 import { parseFieldcallReportPut, parseFieldcallReportStatus } from "../schema";
 
 describe("FieldCall report contract", () => {
@@ -28,6 +29,14 @@ describe("FieldCall report contract", () => {
       expect(() =>
         parse({ ...fixture, [name === "report-get" ? "payment" : "pdf"]: "invalid" }),
       ).toThrow();
+    }
+  });
+  it("accepts the stage 1 error fixture codes", () => {
+    for (const name of ["report-error-409", "report-error-422"]) {
+      const fixture = JSON.parse(
+        readFileSync(`src/lib/fieldcall/__tests__/fixtures/${name}.json`, "utf8"),
+      );
+      expect(FCP_ERROR_CODES).toContain(fixture.error);
     }
   });
 });

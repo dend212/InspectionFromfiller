@@ -61,3 +61,23 @@ it("bounds a PUT even if fetch ignores its abort signal", async () => {
   await assertion;
   vi.useRealTimers();
 });
+
+it("rejects oversized requests without fetch", async () => {
+  vi.restoreAllMocks();
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  await expect(
+    putFieldcallReport(id, { ...body, sentByName: "a".repeat(17000) }, { timeoutMs: 1000 }),
+  ).rejects.toMatchObject({ code: "bad_response" });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it("does not expose unrecognized provider codes", async () => {
+  vi.restoreAllMocks();
+  const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ error: "<script>" }), { status: 422 }),
+  );
+  const error = await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch((e) => e);
+  expect(error.fcpCode).toBeUndefined();
+  expect(JSON.stringify(spy.mock.calls)).not.toContain("<script>");
+  spy.mockRestore();
+});
