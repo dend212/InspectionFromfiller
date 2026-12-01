@@ -481,4 +481,45 @@ describe("report sync", () => {
     expect(deps.put.mock.calls[0][1].sentByName).toBe("an office user");
     expect(deps.put.mock.calls[0][1].pdf.filename.length).toBeLessThanOrEqual(180);
   });
+  it("keeps private fields out of all sync failure logs", async () => {
+    const spies = [
+      vi.spyOn(console, "info").mockImplementation(() => {}),
+      vi.spyOn(console, "warn").mockImplementation(() => {}),
+      vi.spyOn(console, "error").mockImplementation(() => {}),
+    ];
+    const input = {
+      inspectionId: id,
+      sentByName: "private_recipient_marker",
+      expectedCompletedAt: completedAt,
+      deadline: 100000,
+    };
+    try {
+      for (const code of [
+        "auth_failed",
+        "not_found",
+        "not_ready",
+        "rejected",
+        "rate_limited",
+        "unavailable",
+      ] as const) {
+        const deps = setup();
+        deps.sign.mockResolvedValue("https://example.test/private-signed-marker");
+        deps.put.mockRejectedValue(new FieldcallError(code));
+        await syncReportToFieldcall(input, deps);
+      }
+      const deps = setup();
+      deps.sign.mockRejectedValue(new Error("private_recipient_marker"));
+      await syncReportToFieldcall(input, deps);
+      const lines = JSON.stringify(spies.map((spy) => spy.mock.calls));
+      for (const value of [
+        "private_recipient_marker",
+        "private-signed-marker",
+        createHash("sha256").update(bytes).digest("hex"),
+        ".pdf",
+      ])
+        expect(lines).not.toContain(value);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
 });

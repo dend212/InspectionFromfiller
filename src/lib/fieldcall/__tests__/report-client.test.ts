@@ -173,3 +173,26 @@ it("keeps private request and response fields out of client logs", async () => {
     error.mockRestore();
   }
 });
+
+it("keeps logs private for all report error status classes and transport failure", async () => {
+  vi.restoreAllMocks();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  try {
+    for (const status of [400, 401, 403, 404, 409, 422, 429, 500, 502, 503]) {
+      fetcher.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "private_recipient_marker" }), { status }),
+      );
+      await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch(() => {});
+    }
+    fetcher.mockRejectedValueOnce(new Error("private_recipient_marker"));
+    await putFieldcallReport(id, body, { timeoutMs: 1000 }).catch(() => {});
+    const lines = JSON.stringify([warn.mock.calls, info.mock.calls, error.mock.calls]);
+    for (const value of ["test-key", body.pdf.url, body.pdf.sha256, "private_recipient_marker"])
+      expect(lines).not.toContain(value);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
