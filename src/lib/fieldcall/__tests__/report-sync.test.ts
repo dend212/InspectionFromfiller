@@ -449,4 +449,36 @@ describe("report sync", () => {
       ),
     ).toEqual({ status: "superseded", error: null });
   });
+  it("persists missing-path and download failures without attempting PUT", async () => {
+    const missing = setup();
+    missing.load.mockResolvedValue({ ...row, finalizedPdfPath: null });
+    const input = {
+      inspectionId: id,
+      sentByName: "Office",
+      expectedCompletedAt: completedAt,
+      deadline: 100000,
+    };
+    expect(await syncReportToFieldcall(input, missing)).toEqual({
+      status: "failed",
+      error: "no_pdf",
+    });
+    expect(missing.put).not.toHaveBeenCalled();
+    const unavailable = setup();
+    unavailable.download.mockRejectedValue(new Error("private"));
+    expect(await syncReportToFieldcall(input, unavailable)).toEqual({
+      status: "failed",
+      error: "pdf_unavailable",
+    });
+    expect(unavailable.put).not.toHaveBeenCalled();
+  });
+  it("clamps blank names and filenames before sending", async () => {
+    const deps = setup();
+    deps.load.mockResolvedValue({ ...row, facilityAddress: "a".repeat(250) });
+    await syncReportToFieldcall(
+      { inspectionId: id, sentByName: "", expectedCompletedAt: completedAt, deadline: 100000 },
+      deps,
+    );
+    expect(deps.put.mock.calls[0][1].sentByName).toBe("an office user");
+    expect(deps.put.mock.calls[0][1].pdf.filename.length).toBeLessThanOrEqual(180);
+  });
 });
