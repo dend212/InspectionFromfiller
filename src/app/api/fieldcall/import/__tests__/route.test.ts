@@ -11,6 +11,7 @@ import { ADEQ_KEYS } from "@/lib/fieldcall/contract";
 import { FieldcallError, type FieldcallErrorCode } from "@/lib/fieldcall/errors";
 import { countFilled, mapFieldcallJob } from "@/lib/fieldcall/map-job";
 import { __resetRateLimitForTests, takeToken } from "@/lib/fieldcall/rate-limit";
+import { fieldProvenanceSchema } from "@/lib/prefill/provenance-schema";
 import type { FieldcallPayloadResult } from "@/lib/fieldcall/schema";
 
 const h = vi.hoisted(() => ({
@@ -409,6 +410,35 @@ describe("field tech scope", () => {
   it("office import keeps the customer email", async () => {
     await POST(post({ jobId: JOB_ID }));
     expect(h.insert.mock.calls[0][0].customerEmail).toBe("pat@example.test");
+  });
+  it("office import records where the email came from, outside the 'filled' count", async () => {
+    const body = await (await POST(post({ jobId: JOB_ID }))).json();
+    const entry = h.insert.mock.calls[0][0].fieldProvenance.customerEmail;
+    expect(entry).toMatchObject({
+      source: "fieldcall",
+      state: "prefilled",
+      kind: "fill",
+      value: "pat@example.test",
+      recordId: "fcp-customer-email",
+    });
+    expect(fieldProvenanceSchema.safeParse({ customerEmail: entry }).success).toBe(true);
+    const plan = mapFieldcallJob(full(), {
+      inspectorName: "Daniel Endres",
+      importerRole: "office_staff",
+      now: "x",
+    });
+    expect(body.filled).toBe(countFilled(plan));
+  });
+  it("a field tech's import has no email and no entry for it", async () => {
+    h.getUserRole.mockResolvedValue("field_tech");
+    await POST(post({ jobId: JOB_ID }));
+    expect(h.insert.mock.calls[0][0].fieldProvenance.customerEmail).toBeUndefined();
+  });
+  it("a job without a customer email has no entry either", async () => {
+    h.getPayload.mockResolvedValue(full({ customer: { email: null } }));
+    await POST(post({ jobId: JOB_ID }));
+    expect(h.insert.mock.calls[0][0].customerEmail).toBeNull();
+    expect(h.insert.mock.calls[0][0].fieldProvenance.customerEmail).toBeUndefined();
   });
 });
 

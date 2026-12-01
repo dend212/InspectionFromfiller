@@ -509,3 +509,46 @@ describe("ReviewEditor provenance", () => {
     expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
   });
 });
+
+
+describe("the email dialog's 'pre-filled from FieldCall' flag", () => {
+  const entry = (value: string, state: "prefilled" | "edited" = "prefilled"): ProvenanceEntry => ({
+    source: "fieldcall",
+    state,
+    kind: "fill",
+    value,
+    confidence: 1,
+    explanation: "Customer email from the FieldCall job",
+    recordId: "fcp-customer-email",
+    at: "2026-12-01T00:00:00.000Z",
+  });
+  const lastFlag = () =>
+    reviewActionsProps.mock.calls.at(-1)?.[0].customerEmailFromFieldcall as boolean;
+
+  it("is true while the email is the one FieldCall gave", () => {
+    render(
+      <ReviewEditor
+        inspection={makeInspection({
+          importSource: "fieldcall",
+          customerEmail: "pat@example.test",
+          fieldProvenance: { customerEmail: entry("pat@example.test") },
+        })}
+        media={[]}
+      />,
+    );
+    expect(lastFlag()).toBe(true);
+  });
+  it.each([
+    ["typed later (no entry)", "pat@example.test", {}],
+    ["a different address than the entry", "other@example.test", { customerEmail: entry("pat@example.test") }],
+    ["an entry marked edited", "pat@example.test", { customerEmail: entry("pat@example.test", "edited") }],
+  ])("is false for %s", (_n, email, fieldProvenance) => {
+    render(
+      <ReviewEditor
+        inspection={makeInspection({ importSource: "fieldcall", customerEmail: email, fieldProvenance })}
+        media={[]}
+      />,
+    );
+    expect(lastFlag()).toBe(false);
+  });
+});

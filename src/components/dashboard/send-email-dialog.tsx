@@ -31,6 +31,8 @@ interface SendEmailDialogProps {
   customerEmail: string | null;
   importSource?: ImportSource | null;
   fcpJobNumber?: string | null;
+  /** The email field's provenance says the address came from FieldCall (not typed later) */
+  customerEmailFromFieldcall?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summaryUrl?: string | null;
@@ -42,6 +44,7 @@ export function SendEmailDialog({
   customerEmail,
   importSource,
   fcpJobNumber,
+  customerEmailFromFieldcall = false,
   open,
   onOpenChange,
   summaryUrl,
@@ -159,13 +162,15 @@ SewerTime Septic`;
               onChange={(e) => setRecipientEmail(e.target.value)}
               placeholder="customer@example.com"
             />
-            {importSource && customerEmail && (
-              <p className="text-xs text-amber-600">
-                {importSource === "fieldcall"
-                  ? `Pre-filled from FieldCall${fcpJobNumber ? ` job ${fcpJobNumber}` : ""}`
-                  : "Pre-filled from Workiz job"}
-              </p>
-            )}
+            {importSource &&
+              customerEmail &&
+              (importSource !== "fieldcall" || customerEmailFromFieldcall) && (
+                <p className="text-xs text-amber-600">
+                  {importSource === "fieldcall"
+                    ? `Pre-filled from FieldCall${fcpJobNumber ? ` job ${fcpJobNumber}` : ""}`
+                    : "Pre-filled from Workiz job"}
+                </p>
+              )}
           </div>
 
           {/* Subject */}

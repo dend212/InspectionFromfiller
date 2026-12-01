@@ -22,6 +22,7 @@ import { normalizeIncludeAlternativePages } from "@/lib/inspection-form";
 import type { FieldProvenance } from "@/lib/prefill/types";
 import { getDefaultFormValues, inspectionFormSchema } from "@/lib/validators/inspection";
 import type { InspectionFormData } from "@/types/inspection";
+import { emailCameFromFieldcall } from "@/lib/fieldcall/customer-email";
 import { PhotoSelection } from "./photo-selection";
 import { ReportPreview } from "./report-preview";
 import { ReviewActions } from "./review-actions";
@@ -199,6 +200,10 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
           customerEmail={inspection.customerEmail}
           importSource={inspection.importSource}
           fcpJobNumber={inspection.fcpJobNumber}
+          customerEmailFromFieldcall={emailCameFromFieldcall(
+            inspection.fieldProvenance,
+            inspection.customerEmail,
+          )}
           selectedMediaIds={selectedMediaIdList}
           onStatusChange={setStatus}
           flush={flush}

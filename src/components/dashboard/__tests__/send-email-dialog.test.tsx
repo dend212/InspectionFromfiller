@@ -50,24 +50,62 @@ describe("SendEmailDialog", () => {
     });
 
     it("tells where the email came from: FieldCall job number", () => {
-      render(<SendEmailDialog {...defaultProps} importSource="fieldcall" fcpJobNumber="J260176" />);
+      render(
+        <SendEmailDialog
+          {...defaultProps}
+          importSource="fieldcall"
+          fcpJobNumber="J260176"
+          customerEmailFromFieldcall
+        />,
+      );
       expect(screen.getByText("Pre-filled from FieldCall job J260176")).toBeInTheDocument();
     });
 
+    it("does NOT say 'from FieldCall' when the email was typed later (the field's provenance says otherwise)", () => {
+      render(<SendEmailDialog {...defaultProps} importSource="fieldcall" fcpJobNumber="J260176" />);
+      expect(screen.queryByText(/Pre-filled from/)).toBeNull();
+      render(
+        <SendEmailDialog
+          {...defaultProps}
+          importSource="fieldcall"
+          fcpJobNumber="J260176"
+          customerEmailFromFieldcall={false}
+        />,
+      );
+      expect(screen.queryByText(/Pre-filled from/)).toBeNull();
+    });
+
     it("FieldCall without a job number still says FieldCall", () => {
-      render(<SendEmailDialog {...defaultProps} importSource="fieldcall" fcpJobNumber={null} />);
+      render(
+        <SendEmailDialog
+          {...defaultProps}
+          importSource="fieldcall"
+          fcpJobNumber={null}
+          customerEmailFromFieldcall
+        />,
+      );
       expect(screen.getByText("Pre-filled from FieldCall")).toBeInTheDocument();
     });
 
     it("keeps the Workiz wording for Workiz imports", () => {
       render(<SendEmailDialog {...defaultProps} importSource="workiz" />);
       expect(screen.getByText("Pre-filled from Workiz job")).toBeInTheDocument();
+      // Workiz keeps its wording whatever the FieldCall flag says
+      render(<SendEmailDialog {...defaultProps} importSource="workiz" customerEmailFromFieldcall={false} />);
+      expect(screen.getAllByText("Pre-filled from Workiz job")).toHaveLength(2);
     });
 
     it("says nothing for a hand-made inspection or when there is no email", () => {
       const { rerender } = render(<SendEmailDialog {...defaultProps} importSource={null} />);
       expect(screen.queryByText(/Pre-filled from/)).toBeNull();
-      rerender(<SendEmailDialog {...defaultProps} importSource="fieldcall" customerEmail={null} />);
+      rerender(
+        <SendEmailDialog
+          {...defaultProps}
+          importSource="fieldcall"
+          customerEmail={null}
+          customerEmailFromFieldcall
+        />,
+      );
       expect(screen.queryByText(/Pre-filled from/)).toBeNull();
     });
 

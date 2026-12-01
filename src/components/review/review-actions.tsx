@@ -41,6 +41,7 @@ interface ReviewActionsProps {
   customerEmail?: string | null;
   importSource?: ImportSource | null;
   fcpJobNumber?: string | null;
+  customerEmailFromFieldcall?: boolean;
   selectedMediaIds?: string[];
   onStatusChange: (newStatus: string) => void;
   /** Flush pending autosave before a transition; resolves false when the save failed. Defaults to a no-op. */
@@ -61,6 +62,7 @@ export function ReviewActions({
   customerEmail,
   importSource,
   fcpJobNumber,
+  customerEmailFromFieldcall,
   selectedMediaIds,
   onStatusChange,
   flush = noopFlush,
@@ -276,6 +278,7 @@ export function ReviewActions({
             customerEmail={customerEmail ?? null}
             importSource={importSource}
             fcpJobNumber={fcpJobNumber}
+            customerEmailFromFieldcall={customerEmailFromFieldcall}
             open={sendEmailDialogOpen}
             onOpenChange={setSendEmailDialogOpen}
           />
@@ -318,6 +321,7 @@ export function ReviewActions({
             customerEmail={customerEmail ?? null}
             importSource={importSource}
             fcpJobNumber={fcpJobNumber}
+            customerEmailFromFieldcall={customerEmailFromFieldcall}
             open={summaryEmailDialogOpen}
             onOpenChange={setSummaryEmailDialogOpen}
             summaryUrl={summaryUrl}

@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { db } from "@/lib/db";
 import { inspectionEmails, inspections } from "@/lib/db/schema";
+import { afterEmailSaved } from "@/lib/fieldcall/customer-email";
+import type { FieldProvenance } from "@/lib/prefill/types";
 import { buildDownloadFilename } from "@/lib/storage/pdf-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -177,9 +179,20 @@ SewerTime Septic`;
   });
 
   // Persist customerEmail on the inspection for future pre-fill
+  // If the address differs from the one FieldCall gave, its provenance entry is marked edited, so the
+  // dialog stops saying "Pre-filled from FieldCall" for it
+  const editedProvenance = afterEmailSaved(
+    inspection.fieldProvenance as FieldProvenance | null,
+    recipientEmail,
+    new Date().toISOString(),
+  );
   await db
     .update(inspections)
-    .set({ customerEmail: recipientEmail, updatedAt: new Date() })
+    .set({
+      customerEmail: recipientEmail,
+      ...(editedProvenance ? { fieldProvenance: editedProvenance } : {}),
+      updatedAt: new Date(),
+    })
     .where(eq(inspections.id, id));
 
   return NextResponse.json({

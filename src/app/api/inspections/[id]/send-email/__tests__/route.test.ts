@@ -426,6 +426,40 @@ describe("POST /api/inspections/[id]/send-email", () => {
       expect(vi.mocked(db.update)).toHaveBeenCalled();
     });
 
+    it("marks the FieldCall email entry edited when another address is used, and leaves it when the same one is", async () => {
+      const { db } = await import("@/lib/db");
+      const entry = {
+        source: "fieldcall",
+        state: "prefilled",
+        kind: "fill",
+        value: "pat@example.test",
+        confidence: 1,
+        explanation: "Customer email from the FieldCall job",
+        recordId: "fcp-customer-email",
+        at: "2026-12-01T00:00:00.000Z",
+      };
+      const withEntry = {
+        ...FINALIZED_INSPECTION,
+        customerEmail: "pat@example.test",
+        fieldProvenance: { customerEmail: entry },
+      };
+      mockDbSelect.mockResolvedValue([withEntry]);
+      await POST(makeRequest(VALID_BODY), makeParams());
+      const sets = () =>
+        vi.mocked(db.update).mock.results.flatMap(
+          (r) => (r.value as { set: { mock: { calls: unknown[][] } } }).set.mock.calls,
+        );
+      const first = sets().at(-1)?.[0] as { customerEmail: string; fieldProvenance?: Record<string, { state: string }> };
+      expect(first.customerEmail).toBe("customer@example.com");
+      expect(first.fieldProvenance?.customerEmail.state).toBe("edited");
+
+      vi.clearAllMocks();
+      mockDbSelect.mockResolvedValue([withEntry]);
+      await POST(makeRequest({ ...VALID_BODY, recipientEmail: "Pat@Example.test" }), makeParams());
+      const second = sets().at(-1)?.[0] as { fieldProvenance?: unknown };
+      expect(second.fieldProvenance).toBeUndefined();
+    });
+
     it("does not record email history if Resend fails", async () => {
       mockResendSend.mockRejectedValueOnce(new Error("Resend failed"));
 

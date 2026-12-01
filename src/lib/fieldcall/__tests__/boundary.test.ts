@@ -12,7 +12,7 @@ const FIELDCALL_IMPORT =
   /(?:from\s+|import\s*\(\s*|import\s+)["']([^"']*lib\/fieldcall(?:\/[^"']*)?)["']/g;
 const USE_CLIENT = /^\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*["']use client["']/;
 /** Pure, browser-safe modules a client component may use */
-const BROWSER_SAFE = new Set(["dates", "labels", "import-source", "error-copy"]);
+const BROWSER_SAFE = new Set(["dates", "labels", "import-source", "error-copy", "customer-email"]);
 const SERVER_ONLY_REQUIRED = ["config", "client", "photos", "photo-retry", "job-url"];
 
 function walk(dir: string, includeTests = false): string[] {

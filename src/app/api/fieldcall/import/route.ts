@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
+import { CUSTOMER_EMAIL_PROVENANCE_KEY, customerEmailEntry } from "@/lib/fieldcall/customer-email";
 import { getFieldcallPayload } from "@/lib/fieldcall/client";
 import { getFieldcallConfig } from "@/lib/fieldcall/config";
 import { FIELDCALL_ERROR_TEXT } from "@/lib/fieldcall/error-copy";
@@ -221,6 +222,17 @@ export async function POST(request: Request) {
       return internalErrorResponse();
     }
 
+    // The customer email (never for a field tech). Its provenance entry says it came from FieldCall, so
+    // the email dialog only claims that for this address and not for one typed later. Added here, after
+    // the guard and outside `plan`, so it is not counted among the filled fields
+    const customerEmail = role === "field_tech" ? null : plan.columns.customerEmail;
+    const storedProvenance = customerEmail
+      ? {
+          ...plan.fieldProvenance,
+          [CUSTOMER_EMAIL_PROVENANCE_KEY]: customerEmailEntry(customerEmail, now),
+        }
+      : plan.fieldProvenance;
+
     // 6. The one INSERT. The unique index on fcp_job_id decides a race
     let inspectionId: string;
     try {
@@ -228,13 +240,13 @@ export async function POST(request: Request) {
         inspectorId: inspector.id,
         status: "draft",
         formData: plan.formData,
-        fieldProvenance: plan.fieldProvenance,
+        fieldProvenance: storedProvenance,
         facilityAddress: plan.columns.facilityAddress,
         facilityCity: plan.columns.facilityCity,
         facilityZip: plan.columns.facilityZip,
         facilityCounty: null,
         facilityName: null,
-        customerEmail: role === "field_tech" ? null : plan.columns.customerEmail,
+        customerEmail,
         // Left null: the wizard's first autosave fills it
         customerName: null,
         // The prefill run sets it
