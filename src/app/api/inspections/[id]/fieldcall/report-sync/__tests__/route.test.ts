@@ -85,4 +85,22 @@ describe("report sync retry", () => {
     );
     expect(mocks.load).not.toHaveBeenCalled();
   });
+  it("limits the eleventh retry in one minute", async () => {
+    const limiter = await vi.importActual<typeof import("@/lib/fieldcall/rate-limit")>(
+      "@/lib/fieldcall/rate-limit",
+    );
+    limiter.__resetRateLimitForTests();
+    mocks.token.mockImplementation(limiter.takeToken);
+    mocks.load.mockResolvedValue({
+      id,
+      fcpJobId: id,
+      finalizedPdfPath: "report",
+      completedAt: new Date(),
+      sentAt: new Date(),
+    });
+    mocks.sync.mockResolvedValue({ status: "done", error: null });
+    for (let i = 0; i < 10; i++) expect((await POST(request(), params)).status).toBe(200);
+    expect((await POST(request(), params)).status).toBe(429);
+    expect(mocks.sync).toHaveBeenCalledTimes(10);
+  });
 });
