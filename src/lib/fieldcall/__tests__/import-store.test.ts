@@ -89,40 +89,32 @@ describe("insertFieldcallPhotoRow", () => {
 });
 
 describe("loadInspectorCandidates", () => {
-  it("includes the default inspector even when their role is office_staff, once, sorted by name", async () => {
-    // first query: admin/field_tech profiles; second: the default profile
+  it("lists admin and field_tech profiles sorted by name, with no exception for the default inspector", async () => {
     m.selectResult.mockResolvedValueOnce([
-      { id: "a", fullName: "Zed Admin" },
+      { id: "z", fullName: "Zed Admin" },
       { id: D, fullName: "Daniel Endres" },
     ]);
-    const list = await loadInspectorCandidates(D);
-    expect(list.map((p) => p.id)).toEqual([D, "a"]);
-  });
-  it("adds the default when the role query does not return them", async () => {
-    m.selectResult
-      .mockResolvedValueOnce([{ id: "a", fullName: "Zed Admin" }])
-      .mockResolvedValueOnce([{ id: D, fullName: "Daniel Endres" }]);
-    expect((await loadInspectorCandidates(D)).map((p) => p.id)).toEqual([D, "a"]);
-  });
-  it("works without a default", async () => {
-    m.selectResult.mockResolvedValueOnce([{ id: "a", fullName: "Zed Admin" }]);
-    expect(await loadInspectorCandidates(null)).toEqual([{ id: "a", fullName: "Zed Admin" }]);
+    const list = await loadInspectorCandidates();
+    expect(list.map((p) => p.id)).toEqual([D, "z"]);
+    // one query only: no second lookup that would add the default whatever their role
+    expect(m.selectResult).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("resolveInspector", () => {
-  it("accepts the default inspector without a role check", async () => {
+  it("accepts a profile that holds admin or field_tech, the default included", async () => {
     m.selectResult.mockResolvedValueOnce([{ id: D, fullName: "Daniel Endres" }]);
-    expect(await resolveInspector(D, D)).toEqual({ id: D, fullName: "Daniel Endres" });
+    expect(await resolveInspector(D)).toEqual({ id: D, fullName: "Daniel Endres" });
   });
-  it("refuses an office_staff profile that is not the default", async () => {
-    // role query finds nothing for this person
+  it("refuses a profile without such a role, and a missing profile", async () => {
     m.selectResult.mockResolvedValueOnce([]);
-    expect(await resolveInspector("44444444-4444-4444-8444-444444444444", D)).toBeNull();
+    expect(await resolveInspector(D)).toBeNull();
   });
-  it("accepts an admin or field_tech profile", async () => {
-    m.selectResult.mockResolvedValueOnce([{ id: "a", fullName: "Zed Admin" }]);
-    expect(await resolveInspector("a", D)).toEqual({ id: "a", fullName: "Zed Admin" });
+  it("makes exactly one role-checked query, also for the default id", async () => {
+    m.selectResult.mockResolvedValueOnce([]);
+    await resolveInspector(D);
+    expect(m.selectResult).toHaveBeenCalledTimes(1);
+    expect(db.select).toHaveBeenCalledTimes(1);
   });
 });
 

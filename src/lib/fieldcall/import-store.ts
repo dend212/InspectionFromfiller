@@ -78,43 +78,22 @@ export async function loadProfile(userId: string): Promise<{ fullName: string } 
 
 type Candidate = { id: string; fullName: string };
 
-/** Profiles that hold admin or field_tech in user_roles, plus the default inspector whatever their role */
-export async function loadInspectorCandidates(
-  defaultInspectorId: string | null,
-): Promise<Candidate[]> {
+/** Profiles that hold admin or field_tech in user_roles: the only people who may be an inspector of record */
+export async function loadInspectorCandidates(): Promise<Candidate[]> {
   const withRole: Candidate[] = await db
     .selectDistinct({ id: profiles.id, fullName: profiles.fullName })
     .from(profiles)
     .innerJoin(userRoles, eq(userRoles.userId, profiles.id))
     .where(inArray(userRoles.role, ["admin", "field_tech"]));
-  const byId = new Map(withRole.map((p) => [p.id, p]));
-  if (defaultInspectorId && !byId.has(defaultInspectorId)) {
-    const [fallback] = await db
-      .select({ id: profiles.id, fullName: profiles.fullName })
-      .from(profiles)
-      .where(eq(profiles.id, defaultInspectorId))
-      .limit(1);
-    if (fallback) byId.set(fallback.id, fallback);
-  }
-  return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName));
+  return withRole.sort((a, b) => a.fullName.localeCompare(b.fullName));
 }
 
 /**
- * The profile when it is the configured default inspector or holds admin/field_tech in
- * user_roles. Re-checked on every import: an id from the browser is only a request.
+ * The profile when it exists and holds admin or field_tech in user_roles. The configured default
+ * inspector gets no exception: FIELDCALL_DEFAULT_INSPECTOR_ID is only a pre-selection, and an id
+ * from the browser is only a request, so this is re-checked on every import.
  */
-export async function resolveInspector(
-  id: string,
-  defaultInspectorId: string | null,
-): Promise<Candidate | null> {
-  if (id === defaultInspectorId) {
-    const [row] = await db
-      .select({ id: profiles.id, fullName: profiles.fullName })
-      .from(profiles)
-      .where(eq(profiles.id, id))
-      .limit(1);
-    return row ?? null;
-  }
+export async function resolveInspector(id: string): Promise<Candidate | null> {
   const [row] = await db
     .select({ id: profiles.id, fullName: profiles.fullName })
     .from(profiles)

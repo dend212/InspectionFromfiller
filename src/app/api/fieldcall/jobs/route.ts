@@ -117,7 +117,7 @@ export async function GET() {
   try {
     [links, candidates, possible] = await Promise.all([
       findInspectionsByFcpJobIds(jobs.map((job) => job.jobId)),
-      role === "field_tech" ? Promise.resolve([]) : loadInspectorCandidates(defaultInspectorId),
+      role === "field_tech" ? Promise.resolve([]) : loadInspectorCandidates(),
       matchLookup,
     ]);
   } catch (err) {

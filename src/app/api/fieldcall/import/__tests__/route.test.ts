@@ -293,8 +293,43 @@ describe("inspector of record", () => {
     const res = await POST(post({ jobId: JOB_ID, inspectorId: OFFICE_ID }));
     expect(res.status).toBe(422);
     expect((await res.json()).code).toBe("inspector_invalid");
-    expect(h.resolveInspector).toHaveBeenCalledWith(OFFICE_ID, DEFAULT);
+    expect(h.resolveInspector).toHaveBeenCalledWith(OFFICE_ID);
     expect(h.getPayload).not.toHaveBeenCalled();
+  });
+  describe("a default inspector that is not an admin or field_tech (or has no profile)", () => {
+    beforeEach(() => {
+      h.resolveInspector.mockResolvedValue(null);
+    });
+    it("office without an id: 422 with the plain message, nothing written, FieldCall not called", async () => {
+      const res = await POST(post({ jobId: JOB_ID }));
+      expect(res.status).toBe(422);
+      const body = await res.json();
+      expect(body.code).toBe("inspector_invalid");
+      expect(body.error).toBe("The default inspector isn't set up correctly. Ask an admin.");
+      expect(h.resolveInspector).toHaveBeenCalledWith(DEFAULT);
+      expect(h.getPayload).not.toHaveBeenCalled();
+      expect(h.insert).not.toHaveBeenCalled();
+    });
+    it("the same when the browser names the default id", async () => {
+      const res = await POST(post({ jobId: JOB_ID, inspectorId: DEFAULT }));
+      expect(res.status).toBe(422);
+      expect((await res.json()).error).toBe(
+        "The default inspector isn't set up correctly. Ask an admin.",
+      );
+    });
+    it("logs one line naming the setting, not its value", async () => {
+      await POST(post({ jobId: JOB_ID }));
+      const lines = spies
+        .flatMap((s) => s.mock.calls)
+        .map((c) => String(c[0]))
+        .filter((l) => l.includes("FIELDCALL_DEFAULT_INSPECTOR_ID"));
+      expect(lines).toHaveLength(1);
+      expect(consoleText()).not.toContain(DEFAULT);
+    });
+    it("another person named by id still gets the ordinary message", async () => {
+      const res = await POST(post({ jobId: JOB_ID, inspectorId: OFFICE_ID }));
+      expect((await res.json()).error).toBe("That person can't be the inspector of record.");
+    });
   });
   it("a requested admin is used", async () => {
     await POST(post({ jobId: JOB_ID, inspectorId: ADMIN_ID }));

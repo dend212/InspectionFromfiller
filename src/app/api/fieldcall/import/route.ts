@@ -153,7 +153,18 @@ export async function POST(request: Request) {
       choice.kind === "self" || role === "field_tech" ? await loadProfile(user.id) : null;
     let inspector: { id: string; fullName: string };
     if (choice.kind === "chosen") {
-      const resolved = await resolveInspector(choice.id, defaultInspectorId);
+      const resolved = await resolveInspector(choice.id);
+      if (!resolved && choice.id === defaultInspectorId) {
+        // Names the setting, never its value
+        console.error(
+          `[${SCOPE}] default inspector is not a profile with an inspector role env=FIELDCALL_DEFAULT_INSPECTOR_ID`,
+        );
+        return errorResponse(
+          422,
+          "inspector_invalid",
+          "The default inspector isn't set up correctly. Ask an admin.",
+        );
+      }
       if (!resolved) {
         return errorResponse(
           422,
