@@ -254,6 +254,8 @@ export async function loadReportSyncTarget(id: string) {
     WHERE i.id = ${id} LIMIT 1`);
   const row = rows[0];
   if (!row) return null;
+  const timestamp = (value: string | Date | null): Date | null =>
+    typeof value === "string" ? new Date(`${value}+0000`) : value;
   return {
     id: row.id,
     fcpJobId: row.fcp_job_id,
@@ -262,7 +264,7 @@ export async function loadReportSyncTarget(id: string) {
       row.completed_at === null
         ? null
         : inspections.completedAt.mapFromDriverValue(row.completed_at),
-    sentAt: row.sent_at === null ? null : inspections.completedAt.mapFromDriverValue(row.sent_at),
+    sentAt: timestamp(row.sent_at),
     sentByName: row.sent_by_name,
   };
 }
