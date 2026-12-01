@@ -62,6 +62,7 @@ interface StepDisposalWorksProps {
 export function StepDisposalWorks({ inspectionId, readOnly = false }: StepDisposalWorksProps) {
   const form = useFormContext<InspectionFormData>();
   const [media, setMedia] = useState<MediaRecord[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(true);
 
   const portsPresent = useWatch({
     control: form.control,
@@ -80,6 +81,8 @@ export function StepDisposalWorks({ inspectionId, readOnly = false }: StepDispos
         }
       } catch {
         // Silently fail
+      } finally {
+        setMediaLoading(false);
       }
     }
     loadMedia();
@@ -569,6 +572,7 @@ export function StepDisposalWorks({ inspectionId, readOnly = false }: StepDispos
           inspectionId={inspectionId}
           section={SECTION_NAME}
           media={media.filter((m) => m.label === SECTION_NAME && m.type === "photo")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}
@@ -594,6 +598,7 @@ export function StepDisposalWorks({ inspectionId, readOnly = false }: StepDispos
         <MediaGallery
           inspectionId={inspectionId}
           media={media.filter((m) => m.type === "video")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}

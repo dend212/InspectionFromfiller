@@ -41,6 +41,7 @@ export function StepGeneralTreatment({ inspectionId, readOnly = false }: StepGen
   const showAlternative = useWatch({ control: form.control, name: "generalTreatment.alternativeSystem" });
   const [showAllTypes, setShowAllTypes] = useState(false);
   const [media, setMedia] = useState<MediaRecord[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(true);
 
   // Auto-expand if any rare type is already selected
   const selectedTypes = useWatch({ control: form.control, name: "generalTreatment.systemTypes" }) ?? [];
@@ -60,6 +61,8 @@ export function StepGeneralTreatment({ inspectionId, readOnly = false }: StepGen
         }
       } catch {
         // Silently fail
+      } finally {
+        setMediaLoading(false);
       }
     }
     loadMedia();
@@ -345,6 +348,7 @@ export function StepGeneralTreatment({ inspectionId, readOnly = false }: StepGen
           inspectionId={inspectionId}
           section={SECTION_NAME}
           media={media.filter((m) => m.label === SECTION_NAME && m.type === "photo")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}

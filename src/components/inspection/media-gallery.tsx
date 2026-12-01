@@ -18,6 +18,8 @@ interface MediaGalleryProps {
   inspectionId: string;
   section?: string;
   media: MediaRecord[];
+  /** True until the first media fetch has finished, so an empty list is not mistaken for "no photos" */
+  loading?: boolean;
   onDelete: (mediaId: string) => void;
   onLabelUpdate?: (mediaId: string, newLabel: string) => void;
   onDescriptionUpdate?: (mediaId: string, newDescription: string) => void;
@@ -147,10 +149,22 @@ export function MediaGallery({
   inspectionId,
   section,
   media,
+  loading = false,
   onDelete,
   onLabelUpdate,
   onDescriptionUpdate,
 }: MediaGalleryProps) {
+  if (media.length === 0 && loading) {
+    return (
+      <div
+        aria-busy="true"
+        className="flex min-h-[80px] items-center justify-center rounded-lg border-2 border-dashed border-muted-foreground/25"
+      >
+        <p className="text-sm text-muted-foreground">Loading photos…</p>
+      </div>
+    );
+  }
+
   if (media.length === 0) {
     return (
       <div className="flex min-h-[80px] items-center justify-center rounded-lg border-2 border-dashed border-muted-foreground/25">

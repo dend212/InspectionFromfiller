@@ -30,6 +30,7 @@ interface StepDesignFlowProps {
 export function StepDesignFlow({ inspectionId, readOnly = false }: StepDesignFlowProps) {
   const form = useFormContext<InspectionFormData>();
   const [media, setMedia] = useState<MediaRecord[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(true);
 
   useEffect(() => {
     async function loadMedia() {
@@ -41,6 +42,8 @@ export function StepDesignFlow({ inspectionId, readOnly = false }: StepDesignFlo
         }
       } catch {
         // Silently fail
+      } finally {
+        setMediaLoading(false);
       }
     }
     loadMedia();
@@ -220,6 +223,7 @@ export function StepDesignFlow({ inspectionId, readOnly = false }: StepDesignFlo
           inspectionId={inspectionId}
           section={SECTION_NAME}
           media={media.filter((m) => m.label === SECTION_NAME && m.type === "photo")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}

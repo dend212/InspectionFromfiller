@@ -55,6 +55,7 @@ interface StepFacilityInfoProps {
 export function StepFacilityInfo({ inspectionId, readOnly = false }: StepFacilityInfoProps) {
   const form = useFormContext<InspectionFormData>();
   const [media, setMedia] = useState<MediaRecord[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(true);
 
   // Auto-set "Records Available?" to "yes" when any record checkbox is checked
   const hasDischargeAuth = useWatch({ control: form.control, name: "facilityInfo.hasDischargeAuth" });
@@ -92,6 +93,8 @@ export function StepFacilityInfo({ inspectionId, readOnly = false }: StepFacilit
         }
       } catch {
         // Silently fail -- media will show empty
+      } finally {
+        setMediaLoading(false);
       }
     }
     loadMedia();
@@ -1247,6 +1250,7 @@ export function StepFacilityInfo({ inspectionId, readOnly = false }: StepFacilit
           inspectionId={inspectionId}
           section={SECTION_NAME}
           media={media.filter((m) => m.label === SECTION_NAME && m.type === "photo")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}

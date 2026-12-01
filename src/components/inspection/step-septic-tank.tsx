@@ -121,6 +121,7 @@ interface StepSepticTankProps {
 export function StepSepticTank({ inspectionId, readOnly = false }: StepSepticTankProps) {
   const form = useFormContext<InspectionFormData>();
   const [media, setMedia] = useState<MediaRecord[]>([]);
+  const [mediaLoading, setMediaLoading] = useState(true);
 
   // Auto-fill tank inspection date from facility info inspection date (only when empty)
   const inspectionDate = useWatch({ control: form.control, name: "facilityInfo.dateOfInspection" });
@@ -142,6 +143,8 @@ export function StepSepticTank({ inspectionId, readOnly = false }: StepSepticTan
         }
       } catch {
         // Silently fail
+      } finally {
+        setMediaLoading(false);
       }
     }
     loadMedia();
@@ -962,6 +965,7 @@ export function StepSepticTank({ inspectionId, readOnly = false }: StepSepticTan
           inspectionId={inspectionId}
           section={SECTION_NAME}
           media={media.filter((m) => m.label === SECTION_NAME && m.type === "photo")}
+          loading={mediaLoading}
           onDelete={handleDeleteMedia}
           onLabelUpdate={handleLabelUpdate}
           onDescriptionUpdate={handleDescriptionUpdate}
