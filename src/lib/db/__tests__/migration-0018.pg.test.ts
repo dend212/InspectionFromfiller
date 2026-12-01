@@ -137,7 +137,7 @@ suite("migration 0018", () => {
   it("rejects inverted storage policies and does not require anon select", async () => {
     const run = () =>
       spawnSync("node", ["scripts/apply-fieldcall-report-sync-migration.mjs", "--check-only"], {
-        env: { PATH: process.env.PATH, DATABASE_URL: url },
+        env: { NODE_ENV: "test", PATH: process.env.PATH, DATABASE_URL: url },
         encoding: "utf8",
       });
     await sql`REVOKE SELECT ON public.inspections FROM anon`;

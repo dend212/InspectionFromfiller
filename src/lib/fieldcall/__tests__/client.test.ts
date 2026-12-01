@@ -386,11 +386,11 @@ describe("retries", () => {
     expect(codeOf(await p)).toBe("unavailable");
   });
 
-  it("non-JSON 200 twice → bad_response", async () => {
+  it("non-JSON 200 → bad_response without retry", async () => {
     fetchMock.mockResolvedValue(new Response("<html>", { status: 200 }));
     const r = await settle(listFieldcallJobs(NOW));
     expect(codeOf(r)).toBe("bad_response");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

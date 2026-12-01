@@ -224,7 +224,7 @@ async function attemptOnce(
       const body = await readBodyCapped(res, signal, FIELDCALL_MAX_BODY_BYTES);
       if (body === "too_big") return { kind: "too_big" };
       data = JSON.parse(body.text);
-    } catch (err) {
+    } catch {
       // a body that stopped because the signal fired is a timeout (transient); anything else is bad JSON
       if (signal.aborted) return { kind: "transient" };
       return { kind: "transient", status: res.status, badBody: true };
