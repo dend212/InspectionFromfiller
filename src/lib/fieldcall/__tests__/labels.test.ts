@@ -21,6 +21,7 @@ const KINDS: FieldcallIssueKind[] = [
   "unsupported_contract",
   "non_az_state",
   "job_number_cut",
+  "customer_email_unusable",
 ];
 const REASONS = Object.keys(PHOTO_REASON_TEXT) as FieldcallPhotoReason[];
 const RAW_TOKEN =

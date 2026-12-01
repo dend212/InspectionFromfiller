@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FieldcallError } from "./errors";
 import { FIELD_KEY_RE, UUID_RE } from "./ids";
+import { usableEmail } from "./email";
 import { sanitiseDeep } from "./sanitise";
 
 /**
@@ -217,10 +218,31 @@ const envelopeSchema = z.looseObject({
 
 /** Every free-text string from FieldCall goes through the one sanitiser after validation (never the URLs) */
 const SANITISE = {
-  skipKeys: new Set(["url"]),
+  // URLs and email addresses are never rewritten (see email.ts)
+  skipKeys: new Set(["url", "email"]),
   multilineKeys: new Set(["value", "valueLabel"]),
 };
-const clean = <T>(data: T): T => sanitiseDeep(data, SANITISE);
+const cleaned = <T>(data: T): T => sanitiseDeep(data, SANITISE);
+
+/** A tech email that is not plain ASCII and valid becomes "" (that tech can never be matched) */
+function cleanTechs<T extends { techs: Array<{ email: string }> }>(data: T): T {
+  return {
+    ...data,
+    techs: data.techs.map((t) => ({ ...t, email: usableEmail(t.email) ?? "" })),
+  };
+}
+
+const clean = <T>(data: T): T => {
+  const out = cleaned(data);
+  const techs = (out as { techs?: unknown }).techs;
+  if (Array.isArray(techs)) return cleanTechs(out as never);
+  // the list: each job has its own techs
+  const jobs = (out as { jobs?: unknown }).jobs;
+  if (Array.isArray(jobs)) {
+    return { ...out, jobs: jobs.map((j) => (Array.isArray(j?.techs) ? cleanTechs(j) : j)) } as T;
+  }
+  return out;
+};
 
 /** Only the count of issues is ever surfaced: zod messages can carry received values. */
 function fail(code: "bad_response" | "contract_mismatch", issues = 0): never {

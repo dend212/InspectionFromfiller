@@ -37,6 +37,7 @@ import {
   PHOTO_KEYS,
 } from "./contract";
 import { formatPhoenixDateTime } from "./dates";
+import { usableEmail } from "./email";
 import { isFieldKey } from "./ids";
 import type { FcpAnswer, FcpPayload, FcpPhoto, FieldcallPayloadResult } from "./schema";
 
@@ -83,7 +84,6 @@ const CHIP_CONFIDENCE = 0.6;
 const MAX_ISSUES = 100;
 const LABEL_MAX = 200;
 const EMPLOYEE_MAX = 200;
-const emailSchema = z.string().trim().max(254).email();
 
 const BASIS_EXPLANATION =
   "Set because the tech recorded the size on site. Change it to volume pumped or permit document if that applies.";
@@ -652,12 +652,16 @@ export function mapFieldcallJob(
     }
   }
 
-  const email = base.customer.email ? emailSchema.safeParse(base.customer.email) : null;
+  // An email is used exactly as sent or not at all (never cleaned or folded)
+  const customerEmail = usableEmail(base.customer.email);
+  if (base.customer.email && !customerEmail && opts.importerRole !== "field_tech") {
+    addIssue("customer_email_unusable");
+  }
   const columns: FieldcallImportPlan["columns"] = {
     facilityAddress: street || null,
     facilityCity: city || null,
     facilityZip: zip,
-    customerEmail: opts.importerRole !== "field_tech" && email?.success ? email.data : null,
+    customerEmail: opts.importerRole !== "field_tech" ? customerEmail : null,
     fcpJobId: base.job.id,
     fcpJobNumber: jobNumber,
   };

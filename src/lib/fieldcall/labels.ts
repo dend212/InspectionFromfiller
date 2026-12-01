@@ -86,6 +86,8 @@ export function issueText(issue: FieldcallImportIssue): string {
       return "FieldCall lists a state other than Arizona for this address.";
     case "job_number_cut":
       return "The FieldCall job number is longer than this app keeps (32 characters); the first 32 are saved.";
+    case "customer_email_unusable":
+      return "The customer's email in FieldCall could not be used.";
     default:
       return "Something from FieldCall couldn't be imported.";
   }
