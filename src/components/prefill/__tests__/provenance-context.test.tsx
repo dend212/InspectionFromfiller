@@ -190,14 +190,19 @@ describe("ProvenanceProvider", () => {
 
   it("dismissWarning drops only the warning line and leaves the entry (and its state) in place", () => {
     const formRef: FormRef = { current: null };
-    const warned = entry({ value: "residential", warning: 'Listing says "Sewer" — confirm this property is on septic' });
+    const warned = entry({
+      value: "residential",
+      warning: 'Listing says "Sewer" — confirm this property is on septic',
+    });
     const { result } = renderHook(() => useProvenance(), {
       wrapper: makeWrapper({ formRef, initial: { "facilityInfo.wastewaterSource": warned } }),
     });
     act(() => result.current.dismissWarning("facilityInfo.wastewaterSource"));
     const { warning: _warning, ...rest } = warned;
     expect(result.current.provenance["facilityInfo.wastewaterSource"]).toEqual(rest);
-    expect(result.current.provenance["facilityInfo.wastewaterSource"]).not.toHaveProperty("warning");
+    expect(result.current.provenance["facilityInfo.wastewaterSource"]).not.toHaveProperty(
+      "warning",
+    );
     // persisted like every other mutation
     act(() => {
       vi.advanceTimersByTime(PROVENANCE_SAVE_DEBOUNCE_MS);
@@ -272,7 +277,11 @@ describe("ProvenanceProvider", () => {
       wrapper: makeWrapper({
         formRef,
         initial: {
-          "designFlow.numberOfBedrooms": entry({ state: "suggested", value: "3", source: "permit" }),
+          "designFlow.numberOfBedrooms": entry({
+            state: "suggested",
+            value: "3",
+            source: "permit",
+          }),
         },
       }),
     });
@@ -288,7 +297,11 @@ describe("ProvenanceProvider", () => {
         formRef,
         tanks: [],
         initial: {
-          "septicTank.tanks.1.tankCapacity": entry({ state: "suggested", value: "1000", source: "permit" }),
+          "septicTank.tanks.1.tankCapacity": entry({
+            state: "suggested",
+            value: "1000",
+            source: "permit",
+          }),
         },
       }),
     });
@@ -551,7 +564,10 @@ describe("ProvenanceProvider", () => {
 
 describe("secondary (Workiz) slot — spec §6.3 / §6.4", () => {
   const AT = "2026-10-12T17:04:05.000Z";
-  const workiz = (value: ProvenanceEntry["value"], over: Partial<ProvenanceEntry> = {}): ProvenanceEntry => ({
+  const workiz = (
+    value: ProvenanceEntry["value"],
+    over: Partial<ProvenanceEntry> = {},
+  ): ProvenanceEntry => ({
     source: "workiz",
     state: "suggested",
     kind: "fill",
@@ -585,7 +601,11 @@ describe("secondary (Workiz) slot — spec §6.3 / §6.4", () => {
         formRef,
         facility: { sellerName: "OWNER OF RECORD" },
         initial: {
-          "facilityInfo.sellerName": entry({ value: "OWNER OF RECORD", warning: "Check owner", prior }),
+          "facilityInfo.sellerName": entry({
+            value: "OWNER OF RECORD",
+            warning: "Check owner",
+            prior,
+          }),
           "secondary.facilityInfo.sellerName": workiz("Test Client"),
         },
       }),
@@ -593,7 +613,12 @@ describe("secondary (Workiz) slot — spec §6.3 / §6.4", () => {
     act(() => result.current.acceptSecondary("facilityInfo.sellerName"));
     expect(formRef.current?.getValues("facilityInfo.sellerName")).toBe("Test Client");
     const primary = result.current.get("facilityInfo.sellerName");
-    expect(primary).toMatchObject({ source: "workiz", state: "edited", value: "Test Client", warning: "Check owner" });
+    expect(primary).toMatchObject({
+      source: "workiz",
+      state: "edited",
+      value: "Test Client",
+      warning: "Check owner",
+    });
     expect(primary?.prior).toBeUndefined();
     expect(result.current.getSecondary("facilityInfo.sellerName")).toEqual(workiz("Test Client"));
     await act(async () => {
@@ -610,36 +635,38 @@ describe("secondary (Workiz) slot — spec §6.3 / §6.4", () => {
       wrapper: makeWrapper({
         formRef,
         tanks: [],
-        initial: { "secondary.septicTank.tanks.0.tankCapacity": workiz("1500", { confidence: 0.85 }) },
+        initial: {
+          "secondary.septicTank.tanks.0.tankCapacity": workiz("1500", { confidence: 0.85 }),
+        },
       }),
     });
     act(() => result.current.acceptSecondary("septicTank.tanks.0.tankCapacity"));
     expect(formRef.current?.getValues("septicTank.tanks.0.tankCapacity")).toBe("1500");
   });
 
-  it.each(["septicTank.septicTankComments", "disposalWorks.disposalWorksComments"] as const)(
-    "%s: appends to existing text and replaces only when empty",
-    (path) => {
-      const [section, field] = path.split(".") as ["septicTank" | "disposalWorks", string];
-      const formRef: FormRef = { current: null };
-      const { result } = renderHook(() => useProvenance(path), {
-        wrapper: makeWrapper({
-          formRef,
-          patch: (f) => {
-            (f[section] as Record<string, unknown>)[field] = "Baffle cracked.  ";
-          },
-          initial: { [`secondary.${path}`]: workiz("Roots at outlet.", { confidence: 0.8 }) },
-        }),
-      });
-      act(() => result.current.acceptSecondary(path));
-      expect(formRef.current?.getValues(path)).toBe("Baffle cracked.\n\nRoots at outlet.");
-      expect(result.current.get(path)?.value).toBe("Baffle cracked.\n\nRoots at outlet.");
+  it.each([
+    "septicTank.septicTankComments",
+    "disposalWorks.disposalWorksComments",
+  ] as const)("%s: appends to existing text and replaces only when empty", (path) => {
+    const [section, field] = path.split(".") as ["septicTank" | "disposalWorks", string];
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(path), {
+      wrapper: makeWrapper({
+        formRef,
+        patch: (f) => {
+          (f[section] as Record<string, unknown>)[field] = "Baffle cracked.  ";
+        },
+        initial: { [`secondary.${path}`]: workiz("Roots at outlet.", { confidence: 0.8 }) },
+      }),
+    });
+    act(() => result.current.acceptSecondary(path));
+    expect(formRef.current?.getValues(path)).toBe("Baffle cracked.\n\nRoots at outlet.");
+    expect(result.current.get(path)?.value).toBe("Baffle cracked.\n\nRoots at outlet.");
 
-      act(() => formRef.current?.setValue(path, ""));
-      act(() => result.current.acceptSecondary(path));
-      expect(formRef.current?.getValues(path)).toBe("Roots at outlet.");
-    },
-  );
+    act(() => formRef.current?.setValue(path, ""));
+    act(() => result.current.acceptSecondary(path));
+    expect(formRef.current?.getValues(path)).toBe("Roots at outlet.");
+  });
 
   it("accepting a comments secondary marks it accepted, so editing the text never re-offers it, and a second accept appends nothing", () => {
     const formRef: FormRef = { current: null };
@@ -819,7 +846,11 @@ describe("accepting a permit size over an on-site 'can't tell' (review item 4)",
     });
     const saved = lastPatchBody().fieldProvenance;
     expect(saved[CAP]).toMatchObject({ state: "prefilled", value: "1000" });
-    expect(saved[BASIS]).toMatchObject({ state: "prefilled", value: "permit_document", source: "permit" });
+    expect(saved[BASIS]).toMatchObject({
+      state: "prefilled",
+      value: "permit_document",
+      source: "permit",
+    });
     expect(saved[BASIS]).not.toHaveProperty("prior");
     expect(saved).not.toHaveProperty(REASON);
   });
@@ -863,5 +894,39 @@ describe("accepting a permit size over an on-site 'can't tell' (review item 4)",
     });
     act(() => result.current.acceptSuggestion(CAP));
     expect(formRef.current?.getValues("septicTank.tanks.0.capacityBasis")).toBe("estimate");
+  });
+});
+
+describe("editing an on-site FieldCall answer (review item 11)", () => {
+  const FIELD = "septicTank.tanks.0.tankCapacity";
+  const recordId = "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13";
+  const onsite = entry({
+    source: "fieldcall",
+    value: "1000",
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId,
+    sourceUrl: "https://fcp.example.test/jobs/abc",
+  });
+
+  it("marks it edited and keeps its record id, source and link (so the server accepts the save)", () => {
+    const formRef: FormRef = { current: null };
+    const { result } = renderHook(() => useProvenance(FIELD), {
+      wrapper: makeWrapper({
+        formRef,
+        tanks: [{ ...createEmptyTank(), tankCapacity: "1000" }],
+        initial: { [FIELD]: onsite },
+      }),
+    });
+    act(() => {
+      formRef.current?.setValue(FIELD as never, "1250" as never, { shouldDirty: true });
+    });
+    expect(result.current.entry).toMatchObject({
+      state: "edited",
+      source: "fieldcall",
+      recordId,
+      sourceUrl: "https://fcp.example.test/jobs/abc",
+      value: "1000",
+    });
   });
 });

@@ -61,7 +61,9 @@ describe("getPath", () => {
   it("reads nested and array paths in either notation", () => {
     const f = form((d) => {
       d.designFlow.numberOfBedrooms = "3";
-      d.septicTank.tanks = [{ tankCapacity: "1250" } as InspectionFormData["septicTank"]["tanks"][0]];
+      d.septicTank.tanks = [
+        { tankCapacity: "1250" } as InspectionFormData["septicTank"]["tanks"][0],
+      ];
     });
     expect(getPath(f, "designFlow.numberOfBedrooms")).toBe("3");
     expect(getPath(f, "septicTank.tanks.0.tankCapacity")).toBe("1250");
@@ -136,7 +138,10 @@ describe("mergeProposals", () => {
       explanation: LISTING_SEWER_WARNING,
     });
     expect(fills).toEqual([{ fieldPath: "facilityInfo.facilityType", value: "single_family" }]);
-    expect(provenance["facilityInfo.facilityType"]).toMatchObject({ state: "prefilled", value: "single_family" });
+    expect(provenance["facilityInfo.facilityType"]).toMatchObject({
+      state: "prefilled",
+      value: "single_family",
+    });
   });
 
   it("fills an empty field when confidence meets the threshold", () => {
@@ -303,7 +308,11 @@ describe("mergeProposals", () => {
 
     it("attaches to a below-threshold suggestion from the same merge as well", () => {
       const chip = proposal("facilityInfo.wastewaterSource", "residential", 0.7, {
-        provenance: { source: "listing", confidence: 0.7, explanation: "Zillow lists the home as Townhouse" },
+        provenance: {
+          source: "listing",
+          confidence: 0.7,
+          explanation: "Zillow lists the home as Townhouse",
+        },
       });
       const { fills, provenance } = mergeProposals(form(), {}, [SEWER, chip], OPTS);
       expect(fills).toEqual([]);
@@ -319,10 +328,23 @@ describe("mergeProposals", () => {
       const f = form((d) => {
         d.facilityInfo.wastewaterSource = "residential";
       });
-      const before = entry({ source: "assessor", value: "residential", confidence: 0.95, runId: "run-0" });
-      const { fills, provenance } = mergeProposals(f, { "facilityInfo.wastewaterSource": before }, [SEWER], OPTS);
+      const before = entry({
+        source: "assessor",
+        value: "residential",
+        confidence: 0.95,
+        runId: "run-0",
+      });
+      const { fills, provenance } = mergeProposals(
+        f,
+        { "facilityInfo.wastewaterSource": before },
+        [SEWER],
+        OPTS,
+      );
       expect(fills).toEqual([]);
-      expect(provenance["facilityInfo.wastewaterSource"]).toEqual({ ...before, warning: LISTING_SEWER_WARNING });
+      expect(provenance["facilityInfo.wastewaterSource"]).toEqual({
+        ...before,
+        warning: LISTING_SEWER_WARNING,
+      });
     });
 
     describe("a warning an earlier run attached goes stale when the next run does not raise it (e2e follow-up)", () => {
@@ -352,14 +374,18 @@ describe("mergeProposals", () => {
           kind: "fill",
           value: "residential",
           confidence: 0.95,
-          explanation: "Maricopa County Assessor · property use code 0141 (single family residence)",
+          explanation:
+            "Maricopa County Assessor · property use code 0141 (single family residence)",
           runId: "run-1",
           at: NOW,
         });
       });
 
       it("run 2 re-proposes the same fill AND the warning → the warning stays (either order)", () => {
-        for (const proposals of [[PUC, SEWER], [SEWER, PUC]]) {
+        for (const proposals of [
+          [PUC, SEWER],
+          [SEWER, PUC],
+        ]) {
           const { f, provenance } = afterRun1();
           const run2 = mergeProposals(f, provenance, proposals, RUN2);
           expect(run2.provenance["facilityInfo.wastewaterSource"]).toMatchObject({
@@ -374,7 +400,10 @@ describe("mergeProposals", () => {
         const { f, provenance } = afterRun1();
         const better = { ...PUC, provenance: { ...PUC.provenance, confidence: 0.99 } };
         const run2 = mergeProposals(f, provenance, [better], RUN2);
-        expect(run2.provenance["facilityInfo.wastewaterSource"]).toMatchObject({ runId: "run-2", confidence: 0.99 });
+        expect(run2.provenance["facilityInfo.wastewaterSource"]).toMatchObject({
+          runId: "run-2",
+          confidence: 0.99,
+        });
         expect(run2.provenance["facilityInfo.wastewaterSource"]).not.toHaveProperty("warning");
       });
 
@@ -382,7 +411,12 @@ describe("mergeProposals", () => {
         const f = form((d) => {
           d.facilityInfo.wastewaterSource = "residential";
         });
-        const before = entry({ source: "assessor", value: "residential", confidence: 0.95, runId: "run-0" });
+        const before = entry({
+          source: "assessor",
+          value: "residential",
+          confidence: 0.95,
+          runId: "run-0",
+        });
         const run2 = mergeProposals(f, { "facilityInfo.wastewaterSource": before }, [PUC], RUN2);
         expect(run2.provenance["facilityInfo.wastewaterSource"]).toBe(before);
       });
@@ -409,8 +443,16 @@ describe("mergeProposals", () => {
         explanation: LISTING_SEWER_WARNING,
         runId: "run-0",
       });
-      const { provenance } = mergeProposals(form(), { "facilityInfo.wastewaterSource": before }, [SEWER], OPTS);
-      expect(provenance["facilityInfo.wastewaterSource"]).toMatchObject({ kind: "warning", runId: "run-1" });
+      const { provenance } = mergeProposals(
+        form(),
+        { "facilityInfo.wastewaterSource": before },
+        [SEWER],
+        OPTS,
+      );
+      expect(provenance["facilityInfo.wastewaterSource"]).toMatchObject({
+        kind: "warning",
+        runId: "run-1",
+      });
       expect(provenance["facilityInfo.wastewaterSource"]).not.toHaveProperty("warning");
     });
 
@@ -419,8 +461,16 @@ describe("mergeProposals", () => {
         d.facilityInfo.wastewaterSource = "residential";
       });
       const before = entry({ state: "verified", value: "residential" });
-      for (const proposals of [[PUC, SEWER], [SEWER, PUC]]) {
-        const { fills, provenance } = mergeProposals(f, { "facilityInfo.wastewaterSource": before }, proposals, OPTS);
+      for (const proposals of [
+        [PUC, SEWER],
+        [SEWER, PUC],
+      ]) {
+        const { fills, provenance } = mergeProposals(
+          f,
+          { "facilityInfo.wastewaterSource": before },
+          proposals,
+          OPTS,
+        );
         expect(fills).toEqual([]);
         expect(provenance["facilityInfo.wastewaterSource"]).toBe(before);
       }
@@ -458,7 +508,13 @@ describe("mergeProposals", () => {
     const edited = entry({ state: "edited", value: "2", confidence: 0.8 });
     const existing: FieldProvenance = {
       "designFlow.numberOfBedrooms": {
-        ...entry({ source: "permit", state: "suggested", value: "5", confidence: 0.99, runId: "run-0" }),
+        ...entry({
+          source: "permit",
+          state: "suggested",
+          value: "5",
+          confidence: 0.99,
+          runId: "run-0",
+        }),
         prior: edited,
       },
     };
@@ -506,7 +562,12 @@ describe("mergeProposals", () => {
     });
     const existing: FieldProvenance = {
       "designFlow.numberOfBedrooms": entry({ value: "3", confidence: 0.99, source: "permit" }),
-      "facilityInfo.facilityAge": entry({ state: "verified", value: "26", confidence: 0.99, source: "permit" }),
+      "facilityInfo.facilityAge": entry({
+        state: "verified",
+        value: "26",
+        confidence: 0.99,
+        source: "permit",
+      }),
     };
     const rerun = [
       proposal("designFlow.numberOfBedrooms", "3", 0.99),
@@ -630,9 +691,14 @@ describe("mergeProposals", () => {
 
   it("uses the current time when opts.now is omitted", () => {
     const before = Date.now();
-    const { provenance } = mergeProposals(form(), {}, [proposal("designFlow.numberOfBedrooms", "3")], {
-      runId: "run-2",
-    });
+    const { provenance } = mergeProposals(
+      form(),
+      {},
+      [proposal("designFlow.numberOfBedrooms", "3")],
+      {
+        runId: "run-2",
+      },
+    );
     const at = Date.parse(provenance["designFlow.numberOfBedrooms"].at);
     expect(at).toBeGreaterThanOrEqual(before);
     expect(provenance["designFlow.numberOfBedrooms"].runId).toBe("run-2");
@@ -653,13 +719,21 @@ describe("secondary (Workiz) slots — spec §6.2 / §6.3", () => {
     fieldPath: "facilityInfo.sellerName",
     value: "OWNER OF RECORD",
     kind: "fill",
-    provenance: { source: "assessor", confidence: 1, explanation: "Maricopa County Assessor · parcel 123-45-678" },
+    provenance: {
+      source: "assessor",
+      confidence: 1,
+      explanation: "Maricopa County Assessor · parcel 123-45-678",
+    },
   };
 
   it("passes secondary.* entries through byte-for-byte whether the primary is filled, suggested or edited", () => {
     const secondaries: FieldProvenance = {
       "secondary.facilityInfo.sellerName": SECONDARY_SELLER,
-      "secondary.facilityInfo.waterSource": { ...SECONDARY_SELLER, value: "private_well", confidence: 0.85 },
+      "secondary.facilityInfo.waterSource": {
+        ...SECONDARY_SELLER,
+        value: "private_well",
+        confidence: 0.85,
+      },
     };
     // filled (empty field → fill)
     const filled = mergeProposals(form(), { ...secondaries }, [ASSESSOR_OWNER], OPTS);
@@ -677,13 +751,20 @@ describe("secondary (Workiz) slots — spec §6.2 / §6.3", () => {
       form((f) => {
         f.facilityInfo.sellerName = "Typed Name";
       }),
-      { ...secondaries, "facilityInfo.sellerName": entry({ state: "edited", value: "Typed Name" }) },
+      {
+        ...secondaries,
+        "facilityInfo.sellerName": entry({ state: "edited", value: "Typed Name" }),
+      },
       [ASSESSOR_OWNER],
       OPTS,
     );
     for (const result of [filled, suggested, edited]) {
-      expect(result.provenance["secondary.facilityInfo.sellerName"]).toBe(secondaries["secondary.facilityInfo.sellerName"]);
-      expect(result.provenance["secondary.facilityInfo.waterSource"]).toBe(secondaries["secondary.facilityInfo.waterSource"]);
+      expect(result.provenance["secondary.facilityInfo.sellerName"]).toBe(
+        secondaries["secondary.facilityInfo.sellerName"],
+      );
+      expect(result.provenance["secondary.facilityInfo.waterSource"]).toBe(
+        secondaries["secondary.facilityInfo.waterSource"],
+      );
       expect(result.fills.some((f) => f.fieldPath.startsWith("secondary."))).toBe(false);
     }
     expect(filled.provenance["facilityInfo.sellerName"].state).toBe("prefilled");
@@ -697,7 +778,10 @@ describe("secondary (Workiz) slots — spec §6.2 / §6.3", () => {
       form((f) => {
         f.facilityInfo.sellerName = "Test Client";
       }),
-      { "facilityInfo.sellerName": accepted, "secondary.facilityInfo.sellerName": SECONDARY_SELLER },
+      {
+        "facilityInfo.sellerName": accepted,
+        "secondary.facilityInfo.sellerName": SECONDARY_SELLER,
+      },
       [ASSESSOR_OWNER],
       OPTS,
     );
@@ -971,7 +1055,10 @@ describe("on-site 'can't tell the tank size' followed by a permit (review item 4
   it("once the office changed the basis (edited, now an estimate) the capacity fills as usual", () => {
     const f = form((d) => {
       d.septicTank.tanks = [
-        { tankCapacity: "", capacityBasis: "estimate" } as InspectionFormData["septicTank"]["tanks"][0],
+        {
+          tankCapacity: "",
+          capacityBasis: "estimate",
+        } as InspectionFormData["septicTank"]["tanks"][0],
       ];
     });
     const { fills, provenance } = mergeProposals(
@@ -1028,12 +1115,29 @@ describe("on-site warning-only entries followed by a permit fill (review item 5)
     at: NOW,
   });
   const cases: Array<[string, string, string, string]> = [
-    ["facilityInfo.waterSource", "municipal", "Tech couldn't tell the water source on site", "water source"],
-    ["facilityInfo.septicTankCondition", "operational", "Tech couldn't inspect the tank on site", "tank condition"],
-    ["facilityInfo.disposalWorksCondition", "operational", "Tech couldn't inspect the drainfield on site", "drainfield condition"],
+    [
+      "facilityInfo.waterSource",
+      "municipal",
+      "Tech couldn't tell the water source on site",
+      "water source",
+    ],
+    [
+      "facilityInfo.septicTankCondition",
+      "operational",
+      "Tech couldn't inspect the tank on site",
+      "tank condition",
+    ],
+    [
+      "facilityInfo.disposalWorksCondition",
+      "operational",
+      "Tech couldn't inspect the drainfield on site",
+      "drainfield condition",
+    ],
   ];
 
-  it.each(cases)("%s: the permit value is filled and carries the tech's warning (%s)", (path, value, text) => {
+  it.each(
+    cases,
+  )("%s: the permit value is filled and carries the tech's warning (%s)", (path, value, text) => {
     const { fills, provenance } = mergeProposals(
       form(),
       { [path]: warnOnly(text) },
@@ -1068,7 +1172,12 @@ describe("on-site warning-only entries followed by a permit fill (review item 5)
     const f = form((d) => {
       d.facilityInfo.waterSource = "municipal";
     });
-    const first = mergeProposals(f, { [path]: warnOnly(text) }, [proposal(path, "municipal", 1)], OPTS);
+    const first = mergeProposals(
+      f,
+      { [path]: warnOnly(text) },
+      [proposal(path, "municipal", 1)],
+      OPTS,
+    );
     const again = mergeProposals(f, first.provenance, [proposal(path, "municipal", 1)], OPTS);
     expect(again.provenance[path].warning).toBe(text);
   });
@@ -1092,5 +1201,49 @@ describe("on-site warning-only entries followed by a permit fill (review item 5)
     );
     expect(provenance[path].warning).toContain(text);
     expect(provenance[path].warning).toContain("Check the water source");
+  });
+});
+
+describe("on-site baffle arrays (review item 11)", () => {
+  const PATH_ = "septicTank.tanks.0.inletBaffleCondition";
+  const onsite: ProvenanceEntry = {
+    source: "fieldcall",
+    state: "prefilled",
+    kind: "fill",
+    value: ["present", "operational"],
+    confidence: 1,
+    explanation: "From the FieldCall on-site checklist (J260176)",
+    recordId: "fcp-item:89a76781-fbc6-4d9c-b5c7-9cd0d2e3cd13",
+    at: "2026-12-11T10:00:00.000Z",
+  };
+  const baffleForm = (value: string[]) =>
+    form((d) => {
+      d.septicTank.tanks = [
+        { inletBaffleCondition: value } as unknown as InspectionFormData["septicTank"]["tanks"][0],
+      ];
+    });
+
+  it("the same tokens in a different order only become a chip: no fill, the on-site entry is parked", () => {
+    const proposed = ["operational", "present"];
+    const { fills, provenance } = mergeProposals(
+      baffleForm(["present", "operational"]),
+      { [PATH_]: onsite },
+      [proposal(PATH_, proposed, 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[PATH_]).toMatchObject({ state: "suggested", value: proposed });
+    expect(provenance[PATH_].prior).toEqual(onsite);
+  });
+
+  it("an identical array leaves the on-site entry as it is", () => {
+    const { fills, provenance } = mergeProposals(
+      baffleForm(["present", "operational"]),
+      { [PATH_]: onsite },
+      [proposal(PATH_, ["present", "operational"], 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[PATH_]).toEqual(onsite);
   });
 });
