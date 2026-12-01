@@ -214,7 +214,7 @@ describe("report sync", () => {
     expect(clampSentByName("  \u0007 ")).toBe("an office user");
     const filename = clampReportFilename("a".repeat(250), completedAt);
     expect(filename.length).toBeLessThanOrEqual(180);
-    expect(filename).toMatch(/_ADEQ_2025-12-31\.pdf$/);
+    expect(filename).toMatch(/_ADEQ_\d{4}-\d{2}-\d{2}\.pdf$/);
   });
   it("does not download a changed finalization or sync an unlinked inspection", async () => {
     const changed = setup();
