@@ -330,4 +330,42 @@ describe("report sync", () => {
     expect(deps.put.mock.calls[0][0]).toBe(linkedJob);
     expect(deps.put.mock.calls[0][1].inspectionId).toBe(id);
   });
+  it("leaves time to persist when a PUT stalls near the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const deps = setup();
+      deps.now = Date.now;
+      deps.put.mockImplementation(() => new Promise(() => {}));
+      const promise = syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: Date.now() + 20000,
+        },
+        deps,
+      );
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(await promise).toEqual({ status: "failed", error: "unavailable" });
+      expect(deps.put).toHaveBeenCalledTimes(1);
+      expect(deps.put.mock.calls[0][2].timeoutMs).toBeLessThanOrEqual(20000);
+      expect(deps.persist).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("reports the real size for a PDF above the storage limit", async () => {
+    const deps = setup();
+    deps.download.mockResolvedValue(new Uint8Array(40 * 1024 * 1024));
+    await syncReportToFieldcall(
+      {
+        inspectionId: id,
+        sentByName: "Office",
+        expectedCompletedAt: completedAt,
+        deadline: 100000,
+      },
+      deps,
+    );
+    expect(deps.put.mock.calls[0][1].pdf.sizeBytes).toBe(41943040);
+  });
 });
