@@ -18,7 +18,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "New Inspection",
     href: "/inspections/new",
     icon: "FilePlus",
-    roles: ["admin", "field_tech"],
+    roles: ["admin", "field_tech", "office_staff"],
   },
   {
     label: "My Inspections",

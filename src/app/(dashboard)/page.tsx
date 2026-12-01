@@ -96,6 +96,11 @@ export default async function DashboardPage() {
           </p>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <QuickLinkCard
+              title="New Inspection"
+              description="Import a finished ADEQ job from FieldCall"
+              href="/inspections/new"
+            />
+            <QuickLinkCard
               title="Review Queue"
               description="Review submitted inspection reports"
               href="/review"

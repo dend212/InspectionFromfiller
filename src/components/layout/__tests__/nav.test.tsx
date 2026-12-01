@@ -113,12 +113,12 @@ describe("Nav", () => {
       expect(screen.getByText("Settings")).toBeInTheDocument();
     });
 
-    it("does not show field_tech-only or admin-only items", () => {
+    it("shows New Inspection (FieldCall import) but not field_tech-only or admin-only items", () => {
       mockRole = "office_staff";
 
       render(<Nav />);
 
-      expect(screen.queryByText("New Inspection")).not.toBeInTheDocument();
+      expect(screen.getByText("New Inspection")).toBeInTheDocument();
       expect(screen.queryByText("My Inspections")).not.toBeInTheDocument();
       expect(screen.queryByText("Manage Users")).not.toBeInTheDocument();
     });

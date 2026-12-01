@@ -618,11 +618,11 @@ describe("RBAC Tests", () => {
       expect(reviewQueue!.roles).not.toContain("field_tech");
     });
 
-    it("office_staff cannot create new inspections", async () => {
+    it("office_staff can open New Inspection (import only; blank create is hidden in the page)", async () => {
       const { NAV_ITEMS } = await import("@/types/roles");
       const newInspection = NAV_ITEMS.find((item) => item.label === "New Inspection");
       expect(newInspection).toBeDefined();
-      expect(newInspection!.roles).not.toContain("office_staff");
+      expect(newInspection!.roles).toContain("office_staff");
     });
 
     it("all roles can see Dashboard and Settings", async () => {

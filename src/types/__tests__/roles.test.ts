@@ -51,7 +51,7 @@ describe("NAV_ITEMS", () => {
     expect(dashboard?.roles).toContain("office_staff");
   });
 
-  it("includes New Inspection for admin and field_tech only", () => {
+  it("includes New Inspection for admin, field_tech and office_staff", () => {
     const newInspection = NAV_ITEMS.find(
       (item) => item.label === "New Inspection",
     );
@@ -59,7 +59,8 @@ describe("NAV_ITEMS", () => {
     expect(newInspection?.href).toBe("/inspections/new");
     expect(newInspection?.roles).toContain("admin");
     expect(newInspection?.roles).toContain("field_tech");
-    expect(newInspection?.roles).not.toContain("office_staff");
+    // office staff import finished FieldCall jobs here; the page hides blank create for them
+    expect(newInspection?.roles).toContain("office_staff");
   });
 
   it("includes My Inspections for field_tech only", () => {

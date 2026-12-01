@@ -66,13 +66,19 @@ interface WorkizImportPickerProps {
   disabled?: boolean;
   /** true while an import is in flight (the page then disables Create New Inspection) */
   onBusyChange?: (busy: boolean) => void;
+  /** Text of the toggle button (the page calls it "Import from Workiz (legacy)") */
+  label?: string;
 }
 
 /**
  * "Import from Workiz" on /inspections/new (spec §2, §9). Fetches the job list only when opened,
  * so a slow or broken Workiz never delays the manual flow. All Workiz text renders as React text.
  */
-export function WorkizImportPicker({ disabled = false, onBusyChange }: WorkizImportPickerProps) {
+export function WorkizImportPicker({
+  disabled = false,
+  onBusyChange,
+  label = "Import from Workiz",
+}: WorkizImportPickerProps) {
   const router = useRouter();
   const [panel, setPanel] = useState<Panel>({ kind: "closed" });
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -217,7 +223,7 @@ export function WorkizImportPicker({ disabled = false, onBusyChange }: WorkizImp
         }}
       >
         <CloudDownload className="size-5" aria-hidden="true" />
-        Import from Workiz
+        {label}
       </Button>
 
       {panel.kind !== "closed" && (
