@@ -62,14 +62,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     label?: string;
   };
 
-  if (!fileName || !type) {
+  if (typeof fileName !== "string" || !fileName || !type) {
     return NextResponse.json({ error: "fileName and type are required" }, { status: 400 });
+  }
+  // `type` ends up in a storage path (via the label fallback): accept only the two real values.
+  if (type !== "photo" && type !== "video") {
+    return NextResponse.json({ error: "type must be photo or video" }, { status: 400 });
   }
 
   // Sanitize: use only the file extension from the original name
   const rawExt = fileName.split(".").pop()?.toLowerCase() ?? "bin";
   const ext = /^[a-z0-9]{1,10}$/.test(rawExt) ? rawExt : "bin";
-  const section = safeSectionLabel(label, type);
+  const section = safeSectionLabel(label, type === "photo" ? "photo" : "video");
   const storagePath = `${id}/${section}/${crypto.randomUUID()}.${ext}`;
 
   // Videos use TUS resumable upload from the browser; no signed URL needed.

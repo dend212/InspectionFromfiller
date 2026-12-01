@@ -222,4 +222,32 @@ describe("POST /api/inspections/[id]/media/upload-url", () => {
     const json = await res.json();
     expect(json.storagePath).toContain(".jpeg");
   });
+  it.each([
+    "x/../../reports/other-id",
+    "reports/../x",
+    "document",
+    "Photo",
+    "",
+  ])("returns 400 for type %j and creates no signed URL", async (type) => {
+    const res = await POST(makeRequest({ fileName: "a.jpg", type }), makeParams("insp-1"));
+    expect(res.status).toBe(400);
+    expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when type is not a string", async () => {
+    const res = await POST(
+      makeRequest({ fileName: "a.jpg", type: ["photo"] }),
+      makeParams("insp-1"),
+    );
+    expect(res.status).toBe(400);
+    expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("still accepts exactly photo and video", async () => {
+    for (const type of ["photo", "video"]) {
+      const res = await POST(makeRequest({ fileName: "a.jpg", type }), makeParams("insp-1"));
+      expect(res.status).toBe(200);
+      expect((await res.json()).storagePath).toMatch(new RegExp(`^insp-1/${type}/`));
+    }
+  });
 });
