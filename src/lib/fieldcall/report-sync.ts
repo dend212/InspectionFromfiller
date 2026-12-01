@@ -208,8 +208,12 @@ export async function syncReportToFieldcall(
       if (wait) {
         try {
           await bounded(() => d.sleep(wait));
-        } catch {
-          return fail("unavailable");
+        } catch (error) {
+          return fail(
+            error instanceof FieldcallError && error.code === "unavailable"
+              ? "unavailable"
+              : "internal",
+          );
         }
       }
       let url: string;

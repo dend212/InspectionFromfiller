@@ -522,4 +522,20 @@ describe("report sync", () => {
       for (const spy of spies) spy.mockRestore();
     }
   });
+  it("classifies an unexpected retry-wait exception as internal", async () => {
+    const deps = setup();
+    deps.put.mockRejectedValue(new FieldcallError("unavailable", 502));
+    deps.sleep.mockRejectedValue(new Error("private"));
+    expect(
+      await syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: 100000,
+        },
+        deps,
+      ),
+    ).toEqual({ status: "failed", error: "internal" });
+  });
 });
