@@ -130,6 +130,19 @@ suite("migration 0018", () => {
         expect(row.has).toBe(false);
       }
     }
+    await expect(
+      sql.begin(async (tx) => {
+        const q = tx as unknown as postgres.Sql;
+        await q`SET LOCAL ROLE authenticated`;
+        await q`INSERT INTO inspection_emails DEFAULT VALUES`;
+      }),
+    ).rejects.toMatchObject({ code: "42501" });
+    const selectBefore =
+      await sql`SELECT policyname, cmd, qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'inspection_emails' AND cmd IN ('SELECT', 'ALL') ORDER BY policyname`;
+    await sql.begin((tx) => tx.unsafe(migration()));
+    const selectAfter =
+      await sql`SELECT policyname, cmd, qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'inspection_emails' AND cmd IN ('SELECT', 'ALL') ORDER BY policyname`;
+    expect(selectAfter).toEqual(selectBefore);
     const [owner] =
       await sql`SELECT has_table_privilege(current_user, 'public.inspection_emails', 'INSERT') AS has`;
     expect(owner.has).toBe(true);
