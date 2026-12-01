@@ -57,7 +57,7 @@ describe("sendSubmissionNotification", () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
     process.env.NEXT_PUBLIC_APP_URL = "https://myapp.com";
-    mockSend.mockResolvedValue({ id: "email-1" });
+    mockSend.mockResolvedValue({ data: { id: "email-1" }, error: null });
 
     const sendSubmissionNotification = await loadModule();
     await sendSubmissionNotification("insp-123", "Test Facility", "John Doe");
@@ -77,7 +77,7 @@ describe("sendSubmissionNotification", () => {
   it("uses 'Untitled' when facilityName is null", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
-    mockSend.mockResolvedValue({ id: "email-2" });
+    mockSend.mockResolvedValue({ data: { id: "email-2" }, error: null });
 
     const sendSubmissionNotification = await loadModule();
     await sendSubmissionNotification("insp-1", null, "John Doe");
@@ -90,7 +90,7 @@ describe("sendSubmissionNotification", () => {
   it("omits inspector line when inspectorName is null", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
-    mockSend.mockResolvedValue({ id: "email-3" });
+    mockSend.mockResolvedValue({ data: { id: "email-3" }, error: null });
 
     const sendSubmissionNotification = await loadModule();
     await sendSubmissionNotification("insp-1", "Facility", null);
@@ -103,7 +103,7 @@ describe("sendSubmissionNotification", () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
     process.env.NEXT_PUBLIC_APP_URL = "https://inspections.sewertime.com";
-    mockSend.mockResolvedValue({ id: "email-4" });
+    mockSend.mockResolvedValue({ data: { id: "email-4" }, error: null });
 
     const sendSubmissionNotification = await loadModule();
     await sendSubmissionNotification("insp-1", "Facility", null);
@@ -119,7 +119,7 @@ describe("sendSubmissionNotification", () => {
     process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
     delete process.env.NEXT_PUBLIC_APP_URL;
     process.env.NEXT_PUBLIC_SITE_URL = "https://inspections.sewertime.com";
-    mockSend.mockResolvedValue({ id: "email-5" });
+    mockSend.mockResolvedValue({ data: { id: "email-5" }, error: null });
 
     const sendSubmissionNotification = await loadModule();
     await sendSubmissionNotification("insp-1", "Facility", null);
@@ -128,6 +128,55 @@ describe("sendSubmissionNotification", () => {
     expect(callArgs.text).toContain(
       "https://inspections.sewertime.com/review/insp-1",
     );
+  });
+
+  it("logs a failure when Resend returns an error instead of throwing", async () => {
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
+    mockSend.mockResolvedValue({
+      data: null,
+      error: { name: "validation_error", message: "The to field is invalid" },
+    });
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const sendSubmissionNotification = await loadModule();
+    await expect(
+      sendSubmissionNotification("insp-1", "Facility", "Tech"),
+    ).resolves.toBeUndefined();
+
+    const logged = JSON.stringify(consoleSpy.mock.calls);
+    expect(logged).toContain("validation_error");
+    expect(logged).toContain("The to field is invalid");
+    expect(logged).not.toContain("admin@test.com");
+    consoleSpy.mockRestore();
+  });
+
+  it("logs a failure when Resend returns neither an id nor an error", async () => {
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
+    mockSend.mockResolvedValue({ data: null, error: null });
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const sendSubmissionNotification = await loadModule();
+    await expect(
+      sendSubmissionNotification("insp-1", "Facility", "Tech"),
+    ).resolves.toBeUndefined();
+
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    consoleSpy.mockRestore();
+  });
+
+  it("does not log anything when the send succeeds", async () => {
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.ADMIN_NOTIFICATION_EMAIL = "admin@test.com";
+    mockSend.mockResolvedValue({ data: { id: "email-ok" }, error: null });
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const sendSubmissionNotification = await loadModule();
+    await sendSubmissionNotification("insp-1", "Facility", "Tech");
+
+    expect(consoleSpy).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
   });
 
   it("does not throw when email send fails (fire-and-forget)", async () => {
