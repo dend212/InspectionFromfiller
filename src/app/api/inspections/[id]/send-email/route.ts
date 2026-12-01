@@ -3,27 +3,12 @@ import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { db } from "@/lib/db";
 import { inspectionEmails, inspections } from "@/lib/db/schema";
+import { failedSendResponse } from "@/lib/email/send-result";
 import { afterEmailSaved } from "@/lib/fieldcall/customer-email";
 import type { FieldProvenance } from "@/lib/prefill/types";
 import { buildDownloadFilename } from "@/lib/storage/pdf-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-
-/**
- * The Resend SDK does not throw when the API rejects a send (bad recipient, rate limit, unverified
- * domain, outage). It resolves with { data: null, error }. Treat that, or a missing message id, as a
- * failed send so the report is never recorded as sent. Logs the error name and message only, never
- * the recipient or the API key.
- */
-function failedSendResponse(result: {
-  data: { id?: string } | null;
-  error: { name?: string; message?: string } | null;
-}): NextResponse | null {
-  if (!result.error && result.data?.id) return null;
-  const reason = result.error?.message || "no confirmation from the email service";
-  console.error("Resend email rejected:", result.error?.name ?? "no_message_id", reason);
-  return NextResponse.json({ error: `Failed to send email: ${reason}` }, { status: 502 });
-}
 
 /**
  * POST /api/inspections/[id]/send-email

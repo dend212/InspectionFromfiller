@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import { getAppUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import { jobEmails, jobSummaries, jobs } from "@/lib/db/schema";
+import { failedSendResponse } from "@/lib/email/send-result";
 import { logJobActivity } from "@/lib/jobs/activity";
 import { getUserRole } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -111,12 +112,14 @@ SewerTime Septic`;
   const fromAddress = `SewerTime Septic <${process.env.EMAIL_FROM_ADDRESS || "onboarding@resend.dev"}>`;
 
   try {
-    await resend.emails.send({
+    const result = await resend.emails.send({
       from: fromAddress,
       to: [recipientEmail],
       subject,
       text: emailBody,
     });
+    const failed = failedSendResponse(result);
+    if (failed) return failed;
   } catch (err) {
     console.error("[jobs/send-summary-email] Resend failed:", err);
     const message = err instanceof Error ? err.message : "Unknown error";
