@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { describePg, isolatePgSuite, PG_URL, pgClient } from "@/test/pg";
+import { createPgSuite, describePg, pgClient, pgSuiteUrl } from "@/test/pg";
+
+const testUrl = pgSuiteUrl("migration_0018");
 
 describePg("migration 0018", () => {
   let sql: postgres.Sql;
@@ -11,8 +13,8 @@ describePg("migration 0018", () => {
   const migration = () =>
     readFileSync("src/lib/db/migrations/0018_fieldcall_report_sync.sql", "utf8");
   beforeAll(async () => {
-    restore = await isolatePgSuite();
-    sql = pgClient();
+    restore = await createPgSuite("migration_0018");
+    sql = pgClient(testUrl);
     const profiles = [
       "00000000-0000-4000-8000-000000000181",
       "00000000-0000-4000-8000-000000000183",
@@ -194,7 +196,7 @@ describePg("migration 0018", () => {
   it("rejects inverted storage policies and does not require anon select", async () => {
     const run = () =>
       spawnSync("node", ["scripts/apply-fieldcall-report-sync-migration.mjs", "--check-only"], {
-        env: { NODE_ENV: "test", PATH: process.env.PATH, DATABASE_URL: PG_URL },
+        env: { NODE_ENV: "test", PATH: process.env.PATH, DATABASE_URL: testUrl },
         encoding: "utf8",
       });
     const [selectGrant] =

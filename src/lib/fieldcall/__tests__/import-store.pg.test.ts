@@ -2,15 +2,16 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
-import { describePg, PG_URL, pgClient } from "@/test/pg";
+import { createPgSuite, describePg, PG_URL, pgClient, pgSuiteUrl } from "@/test/pg";
 
 // The store modules import the app's shared `db`; point it at the throwaway local Postgres
 vi.mock("@/lib/db", async () => {
   if (!PG_URL) return { db: {} };
   const { default: pg } = await import("postgres");
   const { assertLocalPg } = await import("@/test/pg");
-  assertLocalPg(PG_URL);
-  return { db: drizzle(pg(PG_URL, { prepare: false, max: 4, onnotice: () => {} }), { schema }) };
+  const url = pgSuiteUrl("fieldcall_import_store");
+  assertLocalPg(url);
+  return { db: drizzle(pg(url, { prepare: false, max: 4, onnotice: () => {} }), { schema }) };
 });
 
 import { isUniqueViolation } from "@/lib/prefill/db-errors";
@@ -36,20 +37,23 @@ const NOW = "2026-12-01T10:00:00.000Z";
 // Needs migration 0017 applied in the target database (migration-0017.pg.test.ts does that)
 describePg("import-store against real Postgres", () => {
   let sql: postgres.Sql;
+  let drop: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    sql = pgClient();
+    drop = await createPgSuite("fieldcall_import_store");
+    sql = pgClient(pgSuiteUrl("fieldcall_import_store"));
     await sql`INSERT INTO profiles (id, full_name, email) VALUES (${TECH}, 'Test Tech', 'tech@example.test') ON CONFLICT (id) DO NOTHING`;
     await sql`DELETE FROM inspection_media WHERE inspection_id = ${INSP}`;
     await sql`DELETE FROM inspections WHERE id = ${INSP}`;
     await sql`INSERT INTO inspections (id, inspector_id, form_data) VALUES (${INSP}, ${TECH}, '{}'::jsonb)`;
-  });
-
+  }, 120_000);
   afterAll(async () => {
-    await sql`DELETE FROM inspection_media WHERE inspection_id = ${INSP}`;
-    await sql`DELETE FROM inspections WHERE id = ${INSP}`;
-    await sql.end({ timeout: 5 });
-  });
+    try {
+      if (sql) await sql.end({ timeout: 5 });
+    } finally {
+      if (drop) await drop();
+    }
+  }, 120_000);
 
   const issuesOf = async () =>
     (await sql`SELECT fcp_import_issues AS i FROM inspections WHERE id = ${INSP}`)[0].i as Array<{

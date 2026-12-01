@@ -6,11 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   asAuthenticated,
   assertLocalPg,
+  createPgSuite,
   describePg,
-  isolatePgSuite,
-  PG_URL,
   pgClient,
+  pgSuiteUrl,
 } from "@/test/pg";
+
+const testUrl = pgSuiteUrl("migration_0017");
 
 const MARKER_B = "-- @@SECTION B: storage policies";
 const MARKER_C = "-- @@SECTION C: browser write privileges";
@@ -79,8 +81,8 @@ describePg("migration 0017 (real Postgres)", () => {
   let ownsFixtures = false;
 
   beforeAll(async () => {
-    restore = await isolatePgSuite();
-    sql = pgClient();
+    restore = await createPgSuite("migration_0017");
+    sql = pgClient(testUrl);
     const reservedProfiles = await sql`SELECT id FROM profiles WHERE id IN (${ADMIN}, ${TECH})`;
     const reservedObjects =
       await sql`SELECT id FROM storage.objects WHERE bucket_id = 'inspection-media' AND name IN (${`${INSP}/septic-tank/a.jpg`}, ${`reports/${INSP}/report.pdf`})`;
@@ -466,7 +468,7 @@ describePg("migration 0017 (real Postgres)", () => {
       const run = () =>
         spawnSync("node", ["scripts/apply-fieldcall-import-migration.mjs"], {
           cwd: process.cwd(),
-          env: scriptEnv({ DATABASE_URL: PG_URL }),
+          env: scriptEnv({ DATABASE_URL: testUrl }),
           encoding: "utf8",
         });
       for (let i = 0; i < 2; i++) {
@@ -475,7 +477,7 @@ describePg("migration 0017 (real Postgres)", () => {
         expect(r.stdout).toContain("target: local");
         expect(r.stdout).toContain("Verification passed");
         expect(r.stdout).toContain("write privileges removed");
-        expect(r.stdout + r.stderr).not.toContain(PG_URL);
+        expect(r.stdout + r.stderr).not.toContain(testUrl);
       }
     }, 60_000);
 
@@ -487,7 +489,7 @@ describePg("migration 0017 (real Postgres)", () => {
           ["scripts/apply-fieldcall-import-migration.mjs", "--check-only"],
           {
             cwd: process.cwd(),
-            env: scriptEnv({ DATABASE_URL: PG_URL }),
+            env: scriptEnv({ DATABASE_URL: testUrl }),
             encoding: "utf8",
           },
         );
@@ -498,7 +500,7 @@ describePg("migration 0017 (real Postgres)", () => {
     }, 60_000);
 
     it("a login failure prints only the error code and the host, never the database user (fix round 3, item 6c)", () => {
-      const url = new URL(PG_URL);
+      const url = new URL(testUrl);
       url.username = "no_such_role_zq7";
       assertLocalPg(url.toString());
       const r = spawnSync(
@@ -519,7 +521,7 @@ describePg("migration 0017 (real Postgres)", () => {
 
     it("the apply script prefers DATABASE_URL over DIRECT_URL unless --direct is passed", () => {
       const env = scriptEnv({
-        DATABASE_URL: PG_URL,
+        DATABASE_URL: testUrl,
         DIRECT_URL: "postgresql://x:y@db.example.supabase.co:5432/postgres",
       });
       const pooled = spawnSync(

@@ -5,7 +5,7 @@ import * as schema from "@/lib/db/schema";
 import { fullPayload, JOB_ID } from "@/lib/fieldcall/__tests__/fixtures";
 import { ADEQ_KEYS } from "@/lib/fieldcall/contract";
 import type { FieldcallPayloadResult } from "@/lib/fieldcall/schema";
-import { describePg, PG_URL, pgClient } from "@/test/pg";
+import { createPgSuite, describePg, PG_URL, pgClient, pgSuiteUrl } from "@/test/pg";
 
 // The real import store and the real database (the throwaway local Postgres); everything outside is faked
 const h = vi.hoisted(() => ({
@@ -21,8 +21,9 @@ vi.mock("@/lib/db", async () => {
   if (!PG_URL) return { db: {} };
   const { default: pg } = await import("postgres");
   const { assertLocalPg } = await import("@/test/pg");
-  assertLocalPg(PG_URL);
-  return { db: drizzle(pg(PG_URL, { prepare: false, max: 6, onnotice: () => {} }), { schema }) };
+  const url = pgSuiteUrl("fieldcall_import_route");
+  assertLocalPg(url);
+  return { db: drizzle(pg(url, { prepare: false, max: 6, onnotice: () => {} }), { schema }) };
 });
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockResolvedValue({ auth: { getUser: h.getUser } }),
@@ -62,9 +63,11 @@ const post = () =>
 
 describePg("POST /api/fieldcall/import against real Postgres", () => {
   let sql: postgres.Sql;
+  let drop: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    sql = pgClient();
+    drop = await createPgSuite("fieldcall_import_route");
+    sql = pgClient(pgSuiteUrl("fieldcall_import_route"));
     await sql`DELETE FROM inspections WHERE fcp_job_id = ${JOB_ID}`;
     await sql`DELETE FROM user_roles WHERE user_id IN (${ADMIN}, ${OFFICE}, ${OFFICE_2})`;
     await sql`DELETE FROM profiles WHERE id IN (${ADMIN}, ${OFFICE}, ${OFFICE_2})`;
@@ -72,13 +75,14 @@ describePg("POST /api/fieldcall/import against real Postgres", () => {
       (${ADMIN}, 'Daniel Endres', 'daniel@example.test'), (${OFFICE}, 'Olive Office', 'olive@example.test'),
       (${OFFICE_2}, 'Otto Office', 'otto@example.test')`;
     await sql`INSERT INTO user_roles (user_id, role) VALUES (${ADMIN}, 'admin'), (${OFFICE}, 'office_staff'), (${OFFICE_2}, 'office_staff')`;
-  });
+  }, 120_000);
   afterAll(async () => {
-    await sql`DELETE FROM inspections WHERE fcp_job_id = ${JOB_ID}`;
-    await sql`DELETE FROM user_roles WHERE user_id IN (${ADMIN}, ${OFFICE}, ${OFFICE_2})`;
-    await sql`DELETE FROM profiles WHERE id IN (${ADMIN}, ${OFFICE}, ${OFFICE_2})`;
-    await sql.end({ timeout: 5 });
-  });
+    try {
+      if (sql) await sql.end({ timeout: 5 });
+    } finally {
+      if (drop) await drop();
+    }
+  }, 120_000);
 
   beforeEach(async () => {
     vi.clearAllMocks();

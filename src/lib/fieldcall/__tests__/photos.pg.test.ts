@@ -2,8 +2,10 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import * as schema from "@/lib/db/schema";
-import { describePg, pgClient } from "@/test/pg";
+import { createPgSuite, describePg, pgClient, pgSuiteUrl } from "@/test/pg";
 import { insertFieldcallPhotoRow, listSourceRefs, sourceRefRowExists } from "../photo-store";
+
+const testUrl = pgSuiteUrl("fieldcall_photos");
 
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 const INSP = "00000000-0000-4000-8000-0000000000d4";
@@ -24,22 +26,26 @@ const row = (sourceRef: string, inspectionId = INSP) => ({
 // Needs migration 0017 applied in the target database (migration-0017.pg.test.ts does that; so does the apply script)
 describePg("FieldCall photo rows (real Postgres)", () => {
   let sql: postgres.Sql;
+  let drop: (() => Promise<void>) | undefined;
   let db: ReturnType<typeof drizzle<typeof schema>>;
 
   beforeAll(async () => {
-    sql = pgClient();
+    drop = await createPgSuite("fieldcall_photos");
+    sql = pgClient(testUrl);
     db = drizzle(sql, { schema });
     await sql`DELETE FROM inspection_media WHERE inspection_id IN (${INSP}, ${OTHER_INSP})`;
     await sql`DELETE FROM inspections WHERE id IN (${INSP}, ${OTHER_INSP})`;
     await sql`INSERT INTO profiles (id, full_name, email) VALUES (${TECH}, 'Test Tech', 'tech@example.test') ON CONFLICT (id) DO NOTHING`;
     await sql`INSERT INTO inspections (id, inspector_id, form_data) VALUES (${INSP}, ${TECH}, '{}'::jsonb), (${OTHER_INSP}, ${TECH}, '{}'::jsonb)`;
-  });
+  }, 120_000);
 
   afterAll(async () => {
-    await sql`DELETE FROM inspection_media WHERE inspection_id IN (${INSP}, ${OTHER_INSP})`;
-    await sql`DELETE FROM inspections WHERE id IN (${INSP}, ${OTHER_INSP})`;
-    await sql.end({ timeout: 5 });
-  });
+    try {
+      if (sql) await sql.end({ timeout: 5 });
+    } finally {
+      if (drop) await drop();
+    }
+  }, 120_000);
 
   it("inserts once, then reports exists for the same (inspection, source_ref)", async () => {
     expect(await insertFieldcallPhotoRow(db, row(REF_A))).toBe("inserted");

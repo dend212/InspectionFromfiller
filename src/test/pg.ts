@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import postgres from "postgres";
 import { describe } from "vitest";
 
@@ -19,9 +20,9 @@ export function assertLocalPg(url: string): void {
   }
 }
 
-export function pgClient(): postgres.Sql {
-  assertLocalPg(PG_URL);
-  return postgres(PG_URL, { prepare: false, max: 1, onnotice: () => {} });
+export function pgClient(url = PG_URL): postgres.Sql {
+  assertLocalPg(url);
+  return postgres(url, { prepare: false, max: 1, onnotice: () => {} });
 }
 
 type Claims = { sub: string; user_role?: string };
@@ -41,68 +42,84 @@ export async function asAuthenticated<T>(
   }) as Promise<T>;
 }
 
-/**
- * The migration and report-sync suites share the one designated local database.
- * Run together with `IFF_PG_URL=<local test database> npx vitest run src/lib/db/__tests__`.
- * An advisory lock serializes those files even when Vitest runs files in parallel. Each suite
- * restores the browser grants and storage policies it temporarily changes before releasing it.
+/** Each real-Postgres file owns a deterministic database on the designated local server.
+ * Run together with `IFF_PG_URL=<designated local database> npx vitest run src/lib/db/__tests__ src/lib/fieldcall`.
+ * A per-file advisory lock prevents concurrent invocations from replacing an active database;
+ * a stale database left by an interrupted run is dropped at that file's next start.
  */
-export async function isolatePgSuite(): Promise<() => Promise<void>> {
-  const sql = pgClient();
-  const tables = ["inspections", "inspection_media", "inspection_emails", "profiles"];
-  const roles = ["anon", "authenticated"];
-  const policyNames = [
-    "inspection-media: authenticated select",
-    "inspection-media: authenticated insert",
-    "inspection-media: authenticated update",
-    "inspection-media: authenticated delete",
-  ];
+export function pgSuiteUrl(name: string): string {
+  if (!PG_URL) return "";
+  assertLocalPg(PG_URL);
+  const url = new URL(PG_URL);
+  if (url.hostname !== "127.0.0.1" || url.port !== "55491" || url.pathname !== "/iff_f")
+    throw new Error("Refusing: PostgreSQL tests require the designated local database");
+  if (!/^[a-z0-9_]{1,40}$/.test(name)) throw new Error("Invalid PostgreSQL test suite name");
+  url.pathname = `/iff_f_${name}`;
+  const result = url.toString();
+  assertLocalPg(result);
+  return result;
+}
+
+export async function createPgSuite(name: string): Promise<() => Promise<void>> {
+  const childUrl = pgSuiteUrl(name);
+  const databaseName = `iff_f_${name}`;
+  const parent = pgClient(PG_URL);
+  let child: postgres.Sql | undefined;
+  let locked = false;
+  let created = false;
   try {
-    await sql`SELECT pg_advisory_lock(748211801)`;
-    const grants = await sql`
-      SELECT c.relname AS table_name, r.rolname AS role_name, a.privilege_type, a.is_grantable
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
-      JOIN pg_roles r ON r.oid = a.grantee
-      WHERE n.nspname = 'public' AND c.relname = ANY(${tables}) AND r.rolname = ANY(${roles})`;
-    const policies = await sql`
-      SELECT policyname, permissive, roles, cmd, qual, with_check FROM pg_policies
-      WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = ANY(${policyNames})`;
-    const ident = (value: string) => `"${value.replaceAll('"', '""')}"`;
+    await parent`SELECT pg_advisory_lock(hashtext(${databaseName}))`;
+    locked = true;
+    await parent.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    await parent.unsafe(`CREATE DATABASE "${databaseName}"`);
+    created = true;
+    child = pgClient(childUrl);
+    const files = [
+      "scripts/local-pg/stubs.sql",
+      "src/lib/db/migrations/0000_outstanding_stone_men.sql",
+      "src/lib/db/migrations/0001_custom_auth_hook_and_rls.sql",
+      "src/lib/db/migrations/0003_storage_bucket_setup.sql",
+      "src/lib/db/migrations/0007_media_description.sql",
+      "src/lib/db/migrations/0010_storage_tus_rls.sql",
+      "src/lib/db/migrations/0015_prefill_runs_records_provenance.sql",
+      "scripts/local-pg/drift.sql",
+    ];
+    for (const file of files) await child.unsafe(await readFile(file, "utf8"));
+    const migration17 = await readFile("src/lib/db/migrations/0017_fieldcall_import.sql", "utf8");
+    const atB = migration17.indexOf("-- @@SECTION B: storage policies");
+    const atC = migration17.indexOf("-- @@SECTION C: browser write privileges");
+    if (atB < 0 || atC <= atB) throw new Error("Invalid migration 0017 sections");
+    for (const section of [
+      migration17.slice(0, atB),
+      migration17.slice(atB, atC),
+      migration17.slice(atC),
+    ])
+      await child.begin((tx) => tx.unsafe(section));
+    const migration18 = await readFile(
+      "src/lib/db/migrations/0018_fieldcall_report_sync.sql",
+      "utf8",
+    );
+    const atStorage = migration18.indexOf("-- @@SECTION B: storage policy");
+    if (atStorage < 0) throw new Error("Invalid migration 0018 sections");
+    for (const section of [migration18.slice(0, atStorage), migration18.slice(atStorage)])
+      await child.begin((tx) => tx.unsafe(section));
+    await child.end({ timeout: 5 });
+    child = undefined;
     return async () => {
       try {
-        await sql.begin(async (tx) => {
-          for (const name of policyNames)
-            await tx.unsafe(`DROP POLICY IF EXISTS ${ident(name)} ON storage.objects`);
-          for (const p of policies) {
-            const policyRoles = (p.roles as string[])
-              .map((role) => (role === "public" ? "PUBLIC" : ident(role)))
-              .join(", ");
-            await tx.unsafe(
-              `CREATE POLICY ${ident(p.policyname)} ON storage.objects AS ${p.permissive} FOR ${p.cmd} TO ${policyRoles}${p.qual ? ` USING (${p.qual})` : ""}${p.with_check ? ` WITH CHECK (${p.with_check})` : ""}`,
-            );
-          }
-          for (const table of tables)
-            for (const role of roles) {
-              await tx.unsafe(
-                `REVOKE ALL PRIVILEGES ON TABLE public.${ident(table)} FROM ${ident(role)}`,
-              );
-              for (const grant of grants.filter(
-                (g) => g.table_name === table && g.role_name === role,
-              )) {
-                await tx.unsafe(
-                  `GRANT ${grant.privilege_type} ON TABLE public.${ident(table)} TO ${ident(role)}${grant.is_grantable ? " WITH GRANT OPTION" : ""}`,
-                );
-              }
-            }
-        });
+        await parent.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
       } finally {
-        await sql`SELECT pg_advisory_unlock(748211801)`;
-        await sql.end({ timeout: 5 });
+        await parent.end({ timeout: 5 });
       }
     };
   } catch (error) {
-    await sql.end({ timeout: 5 });
+    try {
+      if (child) await child.end({ timeout: 5 });
+      if (locked && created)
+        await parent.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    } finally {
+      await parent.end({ timeout: 5 });
+    }
     throw error;
   }
 }

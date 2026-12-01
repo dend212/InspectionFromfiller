@@ -1,6 +1,8 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { describePg, isolatePgSuite, PG_URL, pgClient } from "@/test/pg";
+import { createPgSuite, describePg, pgClient, pgSuiteUrl } from "@/test/pg";
+
+const testUrl = pgSuiteUrl("report_sync_target");
 
 describePg("report sync target query", () => {
   let sql: postgres.Sql;
@@ -11,9 +13,9 @@ describePg("report sync target query", () => {
   const id = "00000000-0000-4000-8000-000000000192";
   const completedAt = new Date("2026-01-01T12:00:00Z");
   beforeAll(async () => {
-    restore = await isolatePgSuite();
-    sql = pgClient();
-    process.env.DATABASE_URL = PG_URL;
+    restore = await createPgSuite("report_sync_target");
+    sql = pgClient(testUrl);
+    process.env.DATABASE_URL = testUrl;
     const reservedProfiles = await sql`SELECT id FROM profiles WHERE id = ${profile}`;
     const reservedInspections = await sql`SELECT id FROM inspections WHERE id = ${id}`;
     if (reservedProfiles.length || reservedInspections.length)
