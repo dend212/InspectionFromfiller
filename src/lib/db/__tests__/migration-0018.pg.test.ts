@@ -69,4 +69,41 @@ suite("migration 0018", () => {
       await sql`DELETE FROM storage.objects WHERE name IN ('reports/test/report.pdf', 'reports/jobs/test/report.pdf', 'f18test/photo.jpg')`;
     }
   });
+  it("keeps browser writes outside reports and denies report updates and deletes", async () => {
+    const photo = "f18writes/photo.jpg";
+    const report = "reports/f18writes/report.pdf";
+    const asTech = async (run: (q: postgres.Sql) => Promise<unknown>) =>
+      sql.begin(async (tx) => {
+        const q = tx as unknown as postgres.Sql;
+        await q`SET LOCAL ROLE authenticated`;
+        await q`SELECT set_config('request.jwt.claims', '{"user_role":"field_tech"}', true)`;
+        return run(q);
+      });
+    await sql`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', ${report})`;
+    try {
+      await asTech(
+        (q) =>
+          q`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', ${photo})`,
+      );
+      await expect(
+        asTech(
+          (q) =>
+            q`INSERT INTO storage.objects (bucket_id, name) VALUES ('inspection-media', 'reports/f18writes/other.pdf')`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      expect(
+        await asTech(
+          (q) => q`UPDATE storage.objects SET name = name WHERE name = ${report} RETURNING id`,
+        ),
+      ).toHaveLength(0);
+      expect(
+        await asTech((q) => q`DELETE FROM storage.objects WHERE name = ${report} RETURNING id`),
+      ).toHaveLength(0);
+      expect(
+        await asTech((q) => q`DELETE FROM storage.objects WHERE name = ${photo} RETURNING id`),
+      ).toHaveLength(1);
+    } finally {
+      await sql`DELETE FROM storage.objects WHERE name IN (${photo}, ${report})`;
+    }
+  });
 });
