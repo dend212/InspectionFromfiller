@@ -52,6 +52,8 @@ export default async function InspectionDetailPage({
     redirect("/inspections");
   }
 
+  const currentRole = await getUserRole(supabase);
+
   // Verify ownership: field_tech can only view their own inspections
   if (inspection.inspectorId !== user.id) {
     const role = await getUserRole(supabase);
@@ -98,6 +100,11 @@ export default async function InspectionDetailPage({
         inspectionId={inspection.id}
         formData={inspection.formData as InspectionFormData | null}
         status={inspection.status}
+        fcpJobId={inspection.fcpJobId}
+        fcpReportSyncStatus={inspection.fcpReportSyncStatus as "pending" | "done" | "failed" | null}
+        fcpReportSyncError={inspection.fcpReportSyncError}
+        fcpReportSyncUpdatedAt={inspection.fcpReportSyncUpdatedAt?.toISOString() ?? null}
+        canRetry={currentRole === "admin" || currentRole === "office_staff"}
         facilityName={inspection.facilityName}
         facilityAddress={inspection.facilityAddress}
         facilityCity={inspection.facilityCity}

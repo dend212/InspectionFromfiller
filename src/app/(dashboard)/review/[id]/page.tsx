@@ -124,6 +124,15 @@ export default async function ReviewDetailPage({ params }: { params: Promise<{ i
           customerEmail: inspection.customerEmail ?? null,
           importSource: importSourceOf(inspection),
           fcpJobNumber: inspection.fcpJobNumber ?? null,
+          fcpJobId: inspection.fcpJobId,
+          fcpReportSyncStatus: inspection.fcpReportSyncStatus as
+            | "pending"
+            | "done"
+            | "failed"
+            | null,
+          fcpReportSyncError: inspection.fcpReportSyncError,
+          fcpReportSyncUpdatedAt: inspection.fcpReportSyncUpdatedAt?.toISOString() ?? null,
+          canRetry: isPrivileged,
         }}
         media={mediaWithUrls}
       />

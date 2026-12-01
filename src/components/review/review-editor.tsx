@@ -42,6 +42,11 @@ export interface ReviewEditorProps {
     customerEmail: string | null;
     importSource: ImportSource | null;
     fcpJobNumber?: string | null;
+    fcpJobId?: string | null;
+    fcpReportSyncStatus?: "pending" | "done" | "failed" | null;
+    fcpReportSyncError?: string | null;
+    fcpReportSyncUpdatedAt?: string | null;
+    canRetry?: boolean;
   };
   media: MediaRecord[];
 }
@@ -52,7 +57,8 @@ const HIGHLIGHT_MS = 2000;
 /** DOM id of a section's header button (jump-to falls back to it when the field is not rendered) */
 const sectionHeaderId = (index: number) => `review-section-${index}`;
 
-const FOCUSABLE = 'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])';
 
 export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorProps) {
   const [status, setStatus] = useState(inspection.status);
@@ -65,19 +71,26 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
     normalizeIncludeAlternativePages(inspection.formData) ?? getDefaultFormValues("");
 
   const form = useForm<InspectionFormData>({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // biome-ignore lint/suspicious/noExplicitAny: resolver types differ between library versions
     resolver: zodResolver(inspectionFormSchema) as any,
     defaultValues: initialFormValues,
     mode: "onChange",
   });
 
   // seedFromInitial: opening the page (or reopening) must not write — only edits do
-  const { status: saveStatus, lastSaved, flush } = useAutoSave(form, inspection.id, {
+  const {
+    status: saveStatus,
+    lastSaved,
+    flush,
+  } = useAutoSave(form, inspection.id, {
     enabled: !readOnly,
     seedFromInitial: true,
   });
   const validations = useStepValidations(form.control);
-  const includeAlternativePages = useWatch({ control: form.control, name: "includeAlternativePages" });
+  const includeAlternativePages = useWatch({
+    control: form.control,
+    name: "includeAlternativePages",
+  });
 
   // ── Media selection (photos included in the report) ─────────────────────────
   const [mediaItems, setMediaItems] = useState(initialMedia);
@@ -99,7 +112,8 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
     });
   }, []);
   const selectAllPhotos = useCallback(
-    () => setSelectedMediaIds(new Set(mediaItems.filter((m) => m.type === "photo").map((m) => m.id))),
+    () =>
+      setSelectedMediaIds(new Set(mediaItems.filter((m) => m.type === "photo").map((m) => m.id))),
     [mediaItems],
   );
   const deselectAllPhotos = useCallback(() => setSelectedMediaIds(new Set()), []);
@@ -115,7 +129,9 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
   );
 
   // The active highlight: cleared on the next jump and on unmount
-  const highlightRef = useRef<{ el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const highlightRef = useRef<{ el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null>(
+    null,
+  );
   const clearHighlight = useCallback(() => {
     if (!highlightRef.current) return;
     clearTimeout(highlightRef.current.timer);
@@ -192,70 +208,75 @@ export function ReviewEditor({ inspection, media: initialMedia }: ReviewEditorPr
           initial={inspection.fieldProvenance ?? {}}
           readOnly={readOnly}
         >
-        {/* Status header + actions */}
-        <ReviewActions
-          inspectionId={inspection.id}
-          status={status}
-          facilityAddress={inspection.facilityAddress}
-          customerEmail={inspection.customerEmail}
-          importSource={inspection.importSource}
-          fcpJobNumber={inspection.fcpJobNumber}
-          customerEmailFromFieldcall={emailCameFromFieldcall(
-            inspection.fieldProvenance,
-            inspection.customerEmail,
-          )}
-          selectedMediaIds={selectedMediaIdList}
-          onStatusChange={setStatus}
-          flush={flush}
-          getFormData={form.getValues}
-          onJumpToField={jumpToField}
-        />
+          {/* Status header + actions */}
+          <ReviewActions
+            inspectionId={inspection.id}
+            status={status}
+            facilityAddress={inspection.facilityAddress}
+            customerEmail={inspection.customerEmail}
+            importSource={inspection.importSource}
+            fcpJobNumber={inspection.fcpJobNumber}
+            fcpJobId={inspection.fcpJobId}
+            fcpReportSyncStatus={inspection.fcpReportSyncStatus}
+            fcpReportSyncError={inspection.fcpReportSyncError}
+            fcpReportSyncUpdatedAt={inspection.fcpReportSyncUpdatedAt}
+            canRetry={inspection.canRetry}
+            customerEmailFromFieldcall={emailCameFromFieldcall(
+              inspection.fieldProvenance,
+              inspection.customerEmail,
+            )}
+            selectedMediaIds={selectedMediaIdList}
+            onStatusChange={setStatus}
+            flush={flush}
+            getFormData={form.getValues}
+            onJumpToField={jumpToField}
+          />
 
-        {/* Six wizard sections */}
-        <div className="space-y-3">
-          {steps.map((step, index) => (
-            <ReviewSection
-              key={STEP_LABELS[index]}
-              id={sectionHeaderId(index)}
-              title={STEP_LABELS[index]}
-              open={openSections[index] ?? false}
-              onOpenChange={(open) => setSectionOpen(index, open)}
-              pill={
-                <ReviewPill
-                  result={index === 5 && !includeAlternativePages ? null : validations[index]}
-                />
-              }
-            >
-              {step}
-            </ReviewSection>
-          ))}
-        </div>
+          {/* Six wizard sections */}
+          <div className="space-y-3">
+            {steps.map((step, index) => (
+              <ReviewSection
+                key={STEP_LABELS[index]}
+                id={sectionHeaderId(index)}
+                title={STEP_LABELS[index]}
+                open={openSections[index] ?? false}
+                onOpenChange={(open) => setSectionOpen(index, open)}
+                pill={
+                  <ReviewPill
+                    result={index === 5 && !includeAlternativePages ? null : validations[index]}
+                  />
+                }
+              >
+                {step}
+              </ReviewSection>
+            ))}
+          </div>
 
-        <PhotoSelection
-          inspectionId={inspection.id}
-          media={mediaItems}
-          selectedIds={selectedMediaIds}
-          onToggle={toggleMedia}
-          onSelectAll={selectAllPhotos}
-          onDeselectAll={deselectAllPhotos}
-          onDescriptionSaved={handleDescriptionSaved}
-          readOnly={readOnly}
-        />
+          <PhotoSelection
+            inspectionId={inspection.id}
+            media={mediaItems}
+            selectedIds={selectedMediaIds}
+            onToggle={toggleMedia}
+            onSelectAll={selectAllPhotos}
+            onDeselectAll={deselectAllPhotos}
+            onDescriptionSaved={handleDescriptionSaved}
+            readOnly={readOnly}
+          />
 
-        <ReportPreview
-          inspectionId={inspection.id}
-          status={status}
-          form={form}
-          selectedMedia={selectedMedia}
-          readOnly={readOnly}
-        />
+          <ReportPreview
+            inspectionId={inspection.id}
+            status={status}
+            form={form}
+            selectedMedia={selectedMedia}
+            readOnly={readOnly}
+          />
 
-        <SaveStatusBar
-          status={saveStatus}
-          lastSaved={lastSaved}
-          onRetry={() => void flush()}
-          readOnly={readOnly}
-        />
+          <SaveStatusBar
+            status={saveStatus}
+            lastSaved={lastSaved}
+            onRetry={() => void flush()}
+            readOnly={readOnly}
+          />
         </ProvenanceProvider>
       </Form>
     </div>

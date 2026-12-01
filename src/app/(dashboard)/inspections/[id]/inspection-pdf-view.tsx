@@ -21,6 +21,10 @@ import { GeneratePdfButton } from "@/components/inspection/generate-pdf-button";
 import type { MediaRecord } from "@/components/inspection/media-gallery";
 import { PdfPreview } from "@/components/inspection/pdf-preview";
 import { SignaturePad } from "@/components/inspection/signature-pad";
+import {
+  FieldcallReportStatus,
+  type ReportSyncStatus,
+} from "@/components/review/fieldcall-report-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +44,11 @@ interface InspectionPdfViewProps {
   createdAt: string;
   mediaCount: number;
   media: MediaRecord[];
+  fcpJobId?: string | null;
+  fcpReportSyncStatus?: ReportSyncStatus;
+  fcpReportSyncError?: string | null;
+  fcpReportSyncUpdatedAt?: string | null;
+  canRetry?: boolean;
 }
 
 export function InspectionPdfView({
@@ -54,6 +63,11 @@ export function InspectionPdfView({
   createdAt,
   mediaCount,
   media,
+  fcpJobId,
+  fcpReportSyncStatus,
+  fcpReportSyncError,
+  fcpReportSyncUpdatedAt,
+  canRetry,
 }: InspectionPdfViewProps) {
   const router = useRouter();
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
@@ -145,6 +159,15 @@ export function InspectionPdfView({
               <Badge className={getStatusConfig(status).className}>
                 {getStatusConfig(status).label}
               </Badge>
+              {fcpJobId && (
+                <FieldcallReportStatus
+                  inspectionId={inspectionId}
+                  status={fcpReportSyncStatus ?? null}
+                  error={fcpReportSyncError ?? null}
+                  updatedAt={fcpReportSyncUpdatedAt ?? null}
+                  canRetry={!!canRetry}
+                />
+              )}
               {status === "draft" && (
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/inspections/${inspectionId}/edit`}>

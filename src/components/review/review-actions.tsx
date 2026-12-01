@@ -6,6 +6,10 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SendEmailDialog } from "@/components/dashboard/send-email-dialog";
 import {
+  FieldcallReportStatus,
+  type ReportSyncStatus,
+} from "@/components/review/fieldcall-report-status";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -43,6 +47,11 @@ interface ReviewActionsProps {
   importSource?: ImportSource | null;
   fcpJobNumber?: string | null;
   customerEmailFromFieldcall?: boolean;
+  fcpJobId?: string | null;
+  fcpReportSyncStatus?: ReportSyncStatus;
+  fcpReportSyncError?: string | null;
+  fcpReportSyncUpdatedAt?: string | null;
+  canRetry?: boolean;
   selectedMediaIds?: string[];
   onStatusChange: (newStatus: string) => void;
   /** Flush pending autosave before a transition; resolves false when the save failed. Defaults to a no-op. */
@@ -64,6 +73,11 @@ export function ReviewActions({
   importSource,
   fcpJobNumber,
   customerEmailFromFieldcall,
+  fcpJobId,
+  fcpReportSyncStatus,
+  fcpReportSyncError,
+  fcpReportSyncUpdatedAt,
+  canRetry,
   selectedMediaIds,
   onStatusChange,
   flush = noopFlush,
@@ -186,6 +200,15 @@ export function ReviewActions({
         {getStatusConfig(status).label}
       </Badge>
 
+      {fcpJobId && status !== "in_review" && (
+        <FieldcallReportStatus
+          inspectionId={inspectionId}
+          status={fcpReportSyncStatus ?? null}
+          error={fcpReportSyncError ?? null}
+          updatedAt={fcpReportSyncUpdatedAt ?? null}
+          canRetry={!!canRetry}
+        />
+      )}
       {/* In Review: Finalize and Return buttons */}
       {status === "in_review" && (
         <>
