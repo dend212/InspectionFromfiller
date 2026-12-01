@@ -3,8 +3,8 @@ import type { FieldcallPhotoRetryResponse } from "@/types/fieldcall-import";
 import { getFieldcallPayload } from "./client";
 import { FieldcallError } from "./errors";
 import { replacePhotoIssues } from "./import-store";
-import { sourceRefsOf } from "./photo-issues";
 import { photoTargetsOf, techShortNamesOf } from "./map-job";
+import { sourceRefsOf } from "./photo-issues";
 import {
   copyFieldcallPhotos,
   createPhotoCopyDeps,
