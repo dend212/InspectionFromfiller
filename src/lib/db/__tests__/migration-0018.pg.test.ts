@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -132,5 +133,25 @@ suite("migration 0018", () => {
     const [owner] =
       await sql`SELECT has_table_privilege(current_user, 'public.inspection_emails', 'INSERT') AS has`;
     expect(owner.has).toBe(true);
+  });
+  it("rejects inverted storage policies and does not require anon select", async () => {
+    const run = () =>
+      spawnSync("node", ["scripts/apply-fieldcall-report-sync-migration.mjs", "--check-only"], {
+        env: { PATH: process.env.PATH, DATABASE_URL: url },
+        encoding: "utf8",
+      });
+    await sql`REVOKE SELECT ON public.inspections FROM anon`;
+    try {
+      expect(run().status).toBe(0);
+    } finally {
+      await sql`GRANT SELECT ON public.inspections TO anon`;
+    }
+    await sql`DROP POLICY "inspection-media: authenticated select" ON storage.objects`;
+    await sql`CREATE POLICY "inspection-media: authenticated select" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'inspection-media' AND name LIKE 'reports/%' AND (auth.jwt() ->> 'user_role') IN ('admin', 'office_staff', 'field_tech'))`;
+    try {
+      expect(run().status).toBe(5);
+    } finally {
+      await sql.begin((tx) => tx.unsafe(migration()));
+    }
   });
 });
