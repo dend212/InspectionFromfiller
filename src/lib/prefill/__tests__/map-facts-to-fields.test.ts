@@ -1001,7 +1001,7 @@ describe("dedupeProposals", () => {
   });
 });
 
-describe("mapPermitFacts over an on-site 'can't tell' answer (review item 4)", () => {
+describe("mapPermitFacts over an on-site 'can't tell' answer (review items 4 and 5)", () => {
   const onsite = (path: string, over: Partial<FieldProvenance[string]>): FieldProvenance[string] => ({
     source: "fieldcall",
     state: "prefilled",
@@ -1037,5 +1037,25 @@ describe("mapPermitFacts over an on-site 'can't tell' answer (review item 4)", (
       value: "permit_document",
     });
     expect(provenance["septicTank.tanks.0.capacityBasis"].prior?.value).toBe("not_determined");
+  });
+
+  it("the permit's water source fills over 'Tech couldn't tell the water source' and keeps that warning", () => {
+    const form = getDefaultFormValues("Tech") as unknown as InspectionFormData;
+    const warning = "Tech couldn't tell the water source on site";
+    const { fills, provenance } = mergeProposals(
+      form,
+      {
+        "facilityInfo.waterSource": onsite("water", {
+          state: "suggested",
+          kind: "warning",
+          explanation: warning,
+          recordId: undefined,
+        }),
+      },
+      mapPermitFacts(daFacts(), record, { now: NOW }),
+      { runId: "run-1", now: NOW.toISOString() },
+    );
+    expect(fills.map((x) => x.fieldPath)).toContain("facilityInfo.waterSource");
+    expect(provenance["facilityInfo.waterSource"]).toMatchObject({ source: "permit", state: "prefilled", warning });
   });
 });

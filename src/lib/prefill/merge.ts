@@ -1,5 +1,5 @@
 import type { InspectionFormData } from "@/types/inspection";
-import { isOnsiteEntry } from "./sources";
+import { isOnsiteEntry, isOnsiteWarningEntry, isTechWarningText } from "./sources";
 import type { FieldProvenance, ProposedField, ProvenanceEntry } from "./types";
 import { PREFILL_FILL_THRESHOLD } from "./types";
 
@@ -122,6 +122,8 @@ export function mergeProposals(
       kind: proposal.kind,
       runId: opts.runId,
       at: now,
+      // The tech's "could not tell on site" text is not lost when a later run fills the field
+      ...(isOnsiteWarningEntry(existing) ? { warning: existing?.explanation } : {}),
     };
     const suggest = (): void => {
       next[fieldPath] = { ...base, state: "suggested", value: proposal.value };
@@ -167,7 +169,11 @@ export function mergeProposals(
       }
       if (valuesEqual(proposal.value, current)) {
         // same value, no better confidence — keep the existing entry, minus a stale warning
-        if (existing.warning !== undefined && !warnedPaths.has(fieldPath)) {
+        if (
+          existing.warning !== undefined &&
+          !isTechWarningText(existing.warning) &&
+          !warnedPaths.has(fieldPath)
+        ) {
           const { warning: _stale, ...rest } = existing;
           next[fieldPath] = rest;
         }
@@ -191,7 +197,12 @@ export function mergeProposals(
     }
     // A fill entry already owns the slot (from this merge or an earlier one): ride on it
     if (existing && existing.kind === "fill") {
-      next[fieldPath] = { ...existing, warning: proposal.provenance.explanation };
+      const text = proposal.provenance.explanation;
+      const tech = isTechWarningText(existing.warning) ? existing.warning : undefined;
+      next[fieldPath] = {
+        ...existing,
+        warning: tech && tech !== text ? `${tech} · ${text}` : text,
+      };
       continue;
     }
     next[fieldPath] = {

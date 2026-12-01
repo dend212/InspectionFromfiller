@@ -35,3 +35,15 @@ export const isOnsiteEntry = (
   e.source === "fieldcall" &&
   e.kind === "fill" &&
   !!e.recordId?.startsWith(ONSITE_RECORD_PREFIX);
+
+/** The on-site warning texts the FieldCall import writes start with this ("Tech couldn't tell the water source on site") */
+export const TECH_WARNING_PREFIX = "Tech couldn't";
+
+/** A warning-only entry from the tech's on-site answers (they could not tell) */
+export const isOnsiteWarningEntry = (
+  e?: Pick<ProvenanceEntry, "source" | "kind" | "explanation"> | null,
+): boolean =>
+  !!e && e.source === "fieldcall" && e.kind === "warning" && e.explanation.startsWith(TECH_WARNING_PREFIX);
+
+/** A `warning` line that is the tech's own "could not tell on site" text, carried onto a later fill */
+export const isTechWarningText = (w?: string | null): boolean => !!w && w.startsWith(TECH_WARNING_PREFIX);

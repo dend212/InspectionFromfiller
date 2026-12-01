@@ -858,7 +858,7 @@ describe("on-site FieldCall answers (spec 4.7)", () => {
     expect(warned.provenance[CAP].prior).toEqual(onsite());
   });
 
-  it("an on-site warning-only entry (not a fill) is not protected", () => {
+  it("an on-site warning-only entry (not a fill) is not protected: the permit fills and keeps the tech's warning", () => {
     const warnOnly: ProvenanceEntry = {
       source: "fieldcall",
       state: "suggested",
@@ -876,7 +876,11 @@ describe("on-site FieldCall answers (spec 4.7)", () => {
       OPTS,
     );
     expect(fills).toEqual([{ fieldPath: path, value: "municipal" }]);
-    expect(provenance[path]).toMatchObject({ state: "prefilled", source: "permit" });
+    expect(provenance[path]).toMatchObject({
+      state: "prefilled",
+      source: "permit",
+      warning: "Tech couldn't tell the water source on site",
+    });
   });
 
   it("a fieldcall fill with a different recordId prefix is not protected (only fcp-item: counts)", () => {
@@ -1010,5 +1014,83 @@ describe("on-site 'can't tell the tank size' followed by a permit (review item 4
       OPTS,
     );
     expect(provenance[REASON]).toEqual(reason);
+  });
+});
+
+describe("on-site warning-only entries followed by a permit fill (review item 5)", () => {
+  const warnOnly = (text: string): ProvenanceEntry => ({
+    source: "fieldcall",
+    state: "suggested",
+    kind: "warning",
+    value: "",
+    confidence: 1,
+    explanation: text,
+    at: NOW,
+  });
+  const cases: Array<[string, string, string, string]> = [
+    ["facilityInfo.waterSource", "municipal", "Tech couldn't tell the water source on site", "water source"],
+    ["facilityInfo.septicTankCondition", "operational", "Tech couldn't inspect the tank on site", "tank condition"],
+    ["facilityInfo.disposalWorksCondition", "operational", "Tech couldn't inspect the drainfield on site", "drainfield condition"],
+  ];
+
+  it.each(cases)("%s: the permit value is filled and carries the tech's warning (%s)", (path, value, text) => {
+    const { fills, provenance } = mergeProposals(
+      form(),
+      { [path]: warnOnly(text) },
+      [proposal(path, value, 1)],
+      OPTS,
+    );
+    expect(fills).toEqual([{ fieldPath: path, value }]);
+    expect(provenance[path]).toMatchObject({
+      state: "prefilled",
+      source: "permit",
+      kind: "fill",
+      warning: text,
+    });
+  });
+
+  it("a low-confidence proposal becomes a chip that still carries the tech's warning", () => {
+    const path = "facilityInfo.waterSource";
+    const text = "Tech couldn't tell the water source on site";
+    const { fills, provenance } = mergeProposals(
+      form(),
+      { [path]: warnOnly(text) },
+      [proposal(path, "municipal", 0.5)],
+      OPTS,
+    );
+    expect(fills).toEqual([]);
+    expect(provenance[path]).toMatchObject({ state: "suggested", warning: text });
+  });
+
+  it("the carried warning survives a re-run of the same proposal (it is not stale)", () => {
+    const path = "facilityInfo.waterSource";
+    const text = "Tech couldn't tell the water source on site";
+    const f = form((d) => {
+      d.facilityInfo.waterSource = "municipal";
+    });
+    const first = mergeProposals(f, { [path]: warnOnly(text) }, [proposal(path, "municipal", 1)], OPTS);
+    const again = mergeProposals(f, first.provenance, [proposal(path, "municipal", 1)], OPTS);
+    expect(again.provenance[path].warning).toBe(text);
+  });
+
+  it("a different warning raised by the permit is added to the tech's, not replacing it", () => {
+    const path = "facilityInfo.waterSource";
+    const text = "Tech couldn't tell the water source on site";
+    const { provenance } = mergeProposals(
+      form(),
+      { [path]: warnOnly(text) },
+      [
+        proposal(path, "municipal", 1),
+        {
+          fieldPath: path,
+          value: "",
+          kind: "warning",
+          provenance: { source: "permit", confidence: 1, explanation: "Check the water source" },
+        },
+      ],
+      OPTS,
+    );
+    expect(provenance[path].warning).toContain(text);
+    expect(provenance[path].warning).toContain("Check the water source");
   });
 });
