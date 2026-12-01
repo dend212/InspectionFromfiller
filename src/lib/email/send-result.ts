@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
  */
 type ResendSendResult = {
   data: { id?: string } | null;
-  error: { name?: string; message?: string; statusCode?: number } | null;
+  error: { name?: string; message?: string; statusCode?: number | null } | null;
 };
 
 /** Short, safe description of why a send failed, or null when it went through. */

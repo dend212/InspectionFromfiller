@@ -129,9 +129,27 @@ export async function syncReportToFieldcall(
 ): Promise<SyncOutcome | null> {
   const d = { ...defaults, ...overrides };
   const end = Math.min(input.deadline, d.now() + SYNC_BUDGET_MS);
+  // Leave a small window for the guarded status write after a stalled dependency.
+  const bounded = async <T>(work: () => Promise<T>, reserveMs = 1_000): Promise<T> => {
+    const remaining = end - d.now() - reserveMs;
+    if (remaining <= 0) throw new FieldcallError("unavailable");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new FieldcallError("unavailable")), remaining);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
   const finish = async (outcome: SyncOutcome) => {
     try {
-      if (!(await d.persist(input.inspectionId, input.expectedCompletedAt, outcome)))
+      if (
+        !(await bounded(() => d.persist(input.inspectionId, input.expectedCompletedAt, outcome), 0))
+      )
         console.info(`[fieldcall-report] inspection=${input.inspectionId} result=superseded`);
     } catch {
       console.error("[fieldcall-report] status persistence failed");
@@ -140,19 +158,19 @@ export async function syncReportToFieldcall(
   };
   const fail = (error: string) => finish({ status: "failed", error });
   try {
-    const row = await d.load(input.inspectionId);
+    const row = await bounded(() => d.load(input.inspectionId));
     if (!row?.fcpJobId) return null;
     if (row.finalizedPdfPath !== `reports/${input.inspectionId}/report.pdf`) return fail("no_pdf");
     if (!sameDate(row.completedAt, input.expectedCompletedAt)) return fail("pdf_changed");
     let bytes: Uint8Array;
     try {
-      bytes = await d.download(row.finalizedPdfPath);
+      bytes = await bounded(() => d.download(row.finalizedPdfPath!));
     } catch {
       return fail("pdf_unavailable");
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     if (input.expectedSha256 && input.expectedSha256 !== sha256) return fail("pdf_changed");
-    const current = await d.load(input.inspectionId);
+    const current = await bounded(() => d.load(input.inspectionId));
     if (
       !current ||
       current.finalizedPdfPath !== row.finalizedPdfPath ||
@@ -162,10 +180,10 @@ export async function syncReportToFieldcall(
     let reason = "unavailable";
     for (const [index, wait] of ATTEMPT_WAITS_MS.entries()) {
       if (d.now() + wait + MIN_ATTEMPT_MS > end) break;
-      if (wait) await d.sleep(wait);
+      if (wait) await bounded(() => d.sleep(wait));
       let url: string;
       try {
-        url = await d.sign(row.finalizedPdfPath);
+        url = await bounded(() => d.sign(row.finalizedPdfPath!));
       } catch {
         reason = "storage_error";
         console.info(
@@ -175,19 +193,21 @@ export async function syncReportToFieldcall(
       }
       if (d.now() + MIN_ATTEMPT_MS > end) break;
       try {
-        const result = await d.put(
-          row.fcpJobId,
-          {
-            inspectionId: input.inspectionId,
-            sentByName: clampSentByName(input.sentByName),
-            pdf: {
-              url,
-              sha256,
-              sizeBytes: bytes.byteLength,
-              filename: clampReportFilename(row.facilityAddress, row.completedAt),
+        const result = await bounded(() =>
+          d.put(
+            row.fcpJobId!,
+            {
+              inspectionId: input.inspectionId,
+              sentByName: clampSentByName(input.sentByName),
+              pdf: {
+                url,
+                sha256,
+                sizeBytes: bytes.byteLength,
+                filename: clampReportFilename(row.facilityAddress, row.completedAt),
+              },
             },
-          },
-          { timeoutMs: Math.min(PUT_TIMEOUT_MS, end - d.now()) },
+            { timeoutMs: Math.min(PUT_TIMEOUT_MS, Math.max(1, end - d.now() - 1_000)) },
+          ),
         );
         console.info(
           `[fieldcall-report] inspection=${input.inspectionId} attempt=${index + 1} result=ok http=200`,

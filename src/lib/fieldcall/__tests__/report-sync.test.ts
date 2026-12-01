@@ -245,4 +245,26 @@ describe("report sync", () => {
     ).toBeNull();
     expect(unlinked.persist).not.toHaveBeenCalled();
   });
+  it("does not hang indefinitely if storage signing stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const deps = setup();
+      deps.now = Date.now;
+      deps.sign.mockImplementation(() => new Promise(() => {}));
+      const promise = syncReportToFieldcall(
+        {
+          inspectionId: id,
+          sentByName: "Office",
+          expectedCompletedAt: completedAt,
+          deadline: Date.now() + 10000,
+        },
+        deps,
+      );
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(await promise).toEqual({ status: "failed", error: "storage_error" });
+      expect(deps.put).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
