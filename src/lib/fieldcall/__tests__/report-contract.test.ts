@@ -1,0 +1,27 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { REPORT_CONTRACT_SHA256 } from "../contract";
+import { parseFieldcallReportPut, parseFieldcallReportStatus } from "../schema";
+
+describe("FieldCall report contract", () => {
+  it("pins the stage 1 contract byte for byte", () => {
+    const hash = createHash("sha256")
+      .update(readFileSync("docs/contracts/iff-report-v1.json"))
+      .digest("hex");
+    expect(hash).toBe(REPORT_CONTRACT_SHA256);
+    expect(hash).toBe("e2db22481bc7b5e680b874d2304eb54ac573263e94e5a198566091051e6a5514");
+  });
+  it("accepts stage 1 response fixtures and rejects additional keys", () => {
+    for (const [name, parse] of [
+      ["report-get", parseFieldcallReportStatus],
+      ["report-put", parseFieldcallReportPut],
+    ] as const) {
+      const fixture = JSON.parse(
+        readFileSync(`src/lib/fieldcall/__tests__/fixtures/${name}.json`, "utf8"),
+      );
+      expect(() => parse(fixture)).not.toThrow();
+      expect(() => parse({ ...fixture, extra: true })).toThrow();
+    }
+  });
+});

@@ -47,3 +47,10 @@ export const FCP_WATER_VALUES = [
 ] as const;
 export const FCP_SIZE = { min: 200, max: 10_000, notDetermined: "not_determined" } as const;
 export const PHOTO_KEYS = [ADEQ_KEYS.inletBaffle, ADEQ_KEYS.outletBaffle] as const;
+
+// FCP_REPORT_CONTRACT_COMMIT: 2ed2b994
+export const REPORT_CONTRACT_PATH = "docs/contracts/iff-report-v1.json";
+export const REPORT_CONTRACT_SHA256 =
+  "e2db22481bc7b5e680b874d2304eb54ac573263e94e5a198566091051e6a5514";
+export const REPORT_PATH_TEMPLATE = "/api/integrations/iff/v1/adeq-jobs/:id/report";
+export const REPORT_PDF_STORED_MAX_BYTES = 26_214_400;

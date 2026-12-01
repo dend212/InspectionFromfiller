@@ -1,0 +1,197 @@
+{
+  "contract": "iff-report",
+  "version": 1,
+  "path": "/api/integrations/iff/v1/adeq-jobs/{jobId}/report",
+  "limits": {
+    "requestBodyMaxBytes": 16384,
+    "pdfDeclaredMaxBytes": 1073741824,
+    "pdfStoredMaxBytes": 26214400,
+    "pdfUrlPath": "/storage/v1/object/sign/inspection-media/reports/{inspectionId}/report.pdf",
+    "pdfUrlQueryKeys": [
+      "token"
+    ]
+  },
+  "requests": {
+    "put": {
+      "type": "object",
+      "properties": {
+        "inspectionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sentByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pdf": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1073741824
+            },
+            "filename": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 180
+            }
+          },
+          "required": [
+            "url",
+            "sha256",
+            "sizeBytes",
+            "filename"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "inspectionId",
+        "sentByName",
+        "pdf"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "responses": {
+    "get": {
+      "type": "object",
+      "properties": {
+        "needsReport": {
+          "type": "boolean"
+        },
+        "holdUntilPaid": {
+          "type": "boolean"
+        },
+        "payment": {
+          "enum": [
+            "clear",
+            "owed",
+            "no_invoice"
+          ]
+        },
+        "balanceCents": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sentAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "needsReport",
+        "holdUntilPaid",
+        "payment",
+        "balanceCents",
+        "sentAt"
+      ],
+      "additionalProperties": false
+    },
+    "put": {
+      "type": "object",
+      "properties": {
+        "reportSentAt": {
+          "type": "string"
+        },
+        "alreadySent": {
+          "type": "boolean"
+        },
+        "pdf": {
+          "enum": [
+            "stored",
+            "too_large"
+          ]
+        }
+      },
+      "required": [
+        "reportSentAt",
+        "alreadySent",
+        "pdf"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "enum": [
+            "unauthorized",
+            "wrong_key_scope",
+            "creator_not_authorized",
+            "rate_limited",
+            "invalid_job_id",
+            "invalid_request",
+            "not_found",
+            "not_ready",
+            "job_not_finished",
+            "job_cancelled",
+            "pdf_url_not_allowed",
+            "not_a_pdf",
+            "hash_mismatch",
+            "pdf_fetch_failed",
+            "pdf_store_failed",
+            "not_configured",
+            "internal_error"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "statusCodes": {
+    "400": [
+      "invalid_job_id"
+    ],
+    "401": [
+      "unauthorized",
+      "wrong_key_scope",
+      "creator_not_authorized"
+    ],
+    "404": [
+      "not_found"
+    ],
+    "409": [
+      "not_ready",
+      "job_not_finished",
+      "job_cancelled"
+    ],
+    "422": [
+      "invalid_request",
+      "pdf_url_not_allowed",
+      "not_a_pdf",
+      "hash_mismatch"
+    ],
+    "429": [
+      "rate_limited"
+    ],
+    "500": [
+      "internal_error"
+    ],
+    "502": [
+      "pdf_fetch_failed",
+      "pdf_store_failed"
+    ],
+    "503": [
+      "not_configured"
+    ]
+  },
+  "retry": "Clients retry network errors, 429 and 5xx with a fresh signed URL each attempt; any other 4xx is final."
+}

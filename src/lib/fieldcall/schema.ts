@@ -282,3 +282,33 @@ export function parseFieldcallPayload(raw: unknown, apiBase: string): FieldcallP
   if (!full.success) fail("bad_response", full.error.issues.length);
   return { kind: "full", payload: clean(full.data), jobUrl };
 }
+
+export const fcpReportStatusSchema = z.strictObject({
+  needsReport: z.boolean(),
+  holdUntilPaid: z.boolean(),
+  payment: paymentKind,
+  balanceCents: z.number().int().nullable(),
+  sentAt: z.string().nullable(),
+});
+export const fcpReportPutResponseSchema = z.strictObject({
+  reportSentAt: z.string().refine((s) => !Number.isNaN(Date.parse(s))),
+  alreadySent: z.boolean(),
+  pdf: z.enum(["stored", "too_large"]),
+});
+export type FcpReportStatus = z.infer<typeof fcpReportStatusSchema>;
+export type FcpReportPutResult = z.infer<typeof fcpReportPutResponseSchema>;
+export type FcpReportPutBody = {
+  inspectionId: string;
+  sentByName: string;
+  pdf: { url: string; sha256: string; sizeBytes: number; filename: string };
+};
+export function parseFieldcallReportStatus(raw: unknown): FcpReportStatus {
+  const parsed = fcpReportStatusSchema.safeParse(raw);
+  if (!parsed.success) throw new FieldcallError("bad_response", 200, parsed.error.issues.length);
+  return parsed.data;
+}
+export function parseFieldcallReportPut(raw: unknown): FcpReportPutResult {
+  const parsed = fcpReportPutResponseSchema.safeParse(raw);
+  if (!parsed.success) throw new FieldcallError("bad_response", 200, parsed.error.issues.length);
+  return parsed.data;
+}

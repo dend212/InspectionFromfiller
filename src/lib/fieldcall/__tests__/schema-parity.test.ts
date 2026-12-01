@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ZodObject } from "zod";
 import { ADEQ_CONTRACT_PATH } from "../contract";
-import { FCP_ERROR_CODES } from "../errors";
+import { FCP_ERROR_CODES, FCP_READ_ERROR_CODES, FCP_REPORT_ERROR_CODES } from "../errors";
 import {
   fcpAddressSchema,
   fcpAnsweredSchema,
@@ -123,7 +123,13 @@ describe("schema parity with the contract file", () => {
   });
 
   it("error code enum equals FCP_ERROR_CODES", () => {
-    expect([...error.properties.error.enum].sort()).toEqual([...FCP_ERROR_CODES].sort());
+    const report = JSON.parse(readFileSync("docs/contracts/iff-report-v1.json", "utf8"));
+    const reportCodes = report.responses.error.properties.error.enum as string[];
+    expect([...error.properties.error.enum].sort()).toEqual([...FCP_READ_ERROR_CODES].sort());
+    expect([...reportCodes].sort()).toEqual([...FCP_REPORT_ERROR_CODES].sort());
+    expect([...new Set([...error.properties.error.enum, ...reportCodes])].sort()).toEqual(
+      [...FCP_ERROR_CODES].sort(),
+    );
   });
 
   it("contract pins schemaVersion and contractVersion to 1", () => {
