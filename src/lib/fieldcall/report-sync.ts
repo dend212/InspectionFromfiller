@@ -268,6 +268,21 @@ export async function syncReportToFieldcall(
   }
 }
 
+/**
+ * Raw `db.execute` rows carry timestamps as strings. `timestamp without time zone` has no offset and is
+ * UTC wall-clock time (how Drizzle writes it); `timestamp with time zone` already ends in an offset such
+ * as "+00". Production's inspection_emails.sent_at is the second kind, so an offset must not be appended twice.
+ */
+export const parseDbTimestamp = (value: string | Date | null): Date | null => {
+  if (typeof value !== "string") return value;
+  const text = value.trim().replace(" ", "T");
+  if (/Z$/i.test(text)) return new Date(text);
+  const offset = text.match(/([+-]\d{2})(?::?(\d{2}))?$/);
+  return offset && text.includes("T") && text.lastIndexOf(offset[0]) > text.indexOf("T")
+    ? new Date(`${text.slice(0, -offset[0].length)}${offset[1]}:${offset[2] ?? "00"}`)
+    : new Date(`${text}+00:00`);
+};
+
 /** The latest email on or after the current finalization, including its sender. */
 export async function loadReportSyncTarget(id: string) {
   const rows = await db.execute<{
@@ -289,8 +304,7 @@ export async function loadReportSyncTarget(id: string) {
     WHERE i.id = ${id} LIMIT 1`);
   const row = rows[0];
   if (!row) return null;
-  const timestamp = (value: string | Date | null): Date | null =>
-    typeof value === "string" ? new Date(`${value}+0000`) : value;
+  const timestamp = parseDbTimestamp;
   return {
     id: row.id,
     fcpJobId: row.fcp_job_id,
